@@ -1007,13 +1007,15 @@ html:not(.fekvo) body:not(.paged) #phonePanel{max-height:none;overflow:visible;t
       <div class="grp" role="group" aria-label="Terepasztal nézete">
         <button id="btnFit" aria-pressed="false">Állomás</button>
         <button id="btnHouse" aria-pressed="false" title="Mátéházapuszta felvételi épülete">Épület</button>
+        <button id="btnBajaCurve" aria-pressed="false">Bajai ív</button>
+        <button id="btnCrossing" aria-pressed="false">S-kanyar</button>
         <button id="btnLine" aria-pressed="false">Vonalszakasz</button>
       </div>
       <div class="grp"><button id="camAuto" aria-pressed="true" title="Követő kamera (K). Megtartja a kézzel beállított nagyítást. A térkép elhúzásával 20 másodpercre szünetel." class="on">Követés</button></div>
       <output id="routePrompt" hidden></output>
       <div id="mapClock"></div>
     </div>
-    <small class="map-source" id="mapSource">Terepreferencia · Apple Térképek (2026), saját renderek</small>
+    <small class="map-source" id="mapSource">Terepreferencia · Google Maps és Google Earth · játékhoz igazított méretarány</small>
     <div class="map-scale">
       <span id="scaleReadout" aria-hidden="true"><span></span><i></i></span>
       <div class="grp" role="group" aria-label="Terepasztal nagyítása">
@@ -1192,9 +1194,36 @@ const NDEF = {
   R5: [2350, 435], R8: [3045, 435],
   KTE: [2480, 195],
 };
+// Visual alignment in model coordinates. Operating distances stay in the original chainage.
+function alignmentY(x) {
+  if (x < 2600) {
+    const t = (2600 - x) / 2600;
+    return -400 * t * t;
+  }
+  if (x <= 5680) return 0;
+  const d = x - 5680;
+  return d < 1100 ? .000075 * d * d : 90.75 + .165 * (d - 1100);
+}
+function alignedPath(points, closed = false) {
+  const result = [];
+  const count = closed ? points.length : points.length - 1;
+  for (let i = 0; i < count; i++) {
+    const a = points[i], b = points[(i + 1) % points.length];
+    const steps = Math.max(1, Math.ceil(Math.abs(b[0] - a[0]) / 70));
+    for (let j = 0; j < steps; j++) {
+      const t = j / steps, x = a[0] + (b[0] - a[0]) * t;
+      result.push([x, a[1] + (b[1] - a[1]) * t + alignmentY(x)]);
+    }
+  }
+  if (!closed) {
+    const [x,y] = points[points.length - 1];
+    result.push([x,y + alignmentY(x)]);
+  }
+  return result;
+}
 const WORLD_AT = { KTE: [4950, -232] };
 const NODES = {};
-for (const k in NDEF) NODES[k] = WORLD_AT[k] || [X(NDEF[k][0]), RY(NDEF[k][1])];
+for (const k in NDEF) NODES[k] = WORLD_AT[k] || [X(NDEF[k][0]), RY(NDEF[k][1]) + alignmentY(X(NDEF[k][0]))];
 const P = {};
 for (const k in NDEF) P[k] = [NDEF[k][0], NDEF[k][1]];
 const LINE_PTS = {
@@ -1220,11 +1249,13 @@ const PLATFORM_X = { t1: 2740, t2: 2740, t3: 2740 };
 const PLATFORM_MID = {};
 const EDGE = {}, EDGES = [], SEC = {};
 for (const [id, a, b, sec] of EDGES_DEF) {
-  const pts = LINE_PTS[id] ? LINE_PTS[id].map(p => p.slice()) : [NODES[a].slice(), NODES[b].slice()];
+  const design = LINE_PTS[id] || [a,b].map(n => [NODES[n][0], NODES[n][1] - alignmentY(NODES[n][0])]);
+  const designLength = design.slice(1).reduce((sum,p,i) => sum + Math.hypot(p[0]-design[i][0],p[1]-design[i][1]),0);
+  const pts = alignedPath(design);
   pts[0] = NODES[a].slice(); pts[pts.length - 1] = NODES[b].slice();
   const cum = [0]; let Lw = 0;
   for (let i = 1; i < pts.length; i++) { Lw += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); cum.push(Lw); }
-  const e = { id, a, b, len: Math.max(8, Math.round(Lw / 2)), sec, pts, cum, plen: Lw, ppts: [P[a], P[b]], occ: false };
+  const e = { id, a, b, len: Math.max(8, Math.round(designLength / 2)), sec, pts, cum, plen: Lw, ppts: [P[a], P[b]], occ: false };
   EDGE[id] = e; EDGES.push(e);
   (SEC[sec] = SEC[sec] || { id: sec, edges: [], occ: false, lock: null }).edges.push(e);
   if (!SEC_NAMES[sec]) SEC_NAMES[sec] = null;
@@ -3053,7 +3084,7 @@ function drawExitSignal(c, cm, id, nx, ny, kind, aspect, scale, side, text, type
   return drawSignalFigure(c, cm, id, type, fx, fy, kind, aspect, sc, scale, text);
 }
 const hitCache = new Map();
-const modelTop = -420, modelBottom = 560;
+const modelTop = -940, modelBottom = 1370;
 const modelTileCache = new Map();
 const modelM0 = [];
 function modelRandom(seed) {
@@ -3204,25 +3235,33 @@ function modelLamp(c, [x,y]) {
   strokePoly(c, [[x,y],[x,y-6]], '#4a4f49', .9);
   modelRect(c, x-1.3, y-7.2, 2.6, 1.8, '#d9d5bf');
 }
-function modelTreeSprite(kind) {
-  const t = document.createElement('canvas');
-  t.width = t.height = 48;
-  const c = t.getContext('2d'), rand = modelRandom(871 + kind*151);
-  const colors = [
-    ['#325442','#669b59','#a0bc78'], ['#405e43','#83a563','#bdcb8b'],
-    ['#285349','#518464','#8eb483'], ['#5b6642','#9ba75e','#c8c78b'],
-    ['#284338','#537352','#92a774']
-  ][kind];
-  modelOval(c,27,32,18,12,'#26342967',.35);
-  for (const [count,cx,cy,r,col] of [[15,22,20,9,colors[0]],[17,20,17,11,colors[1]],[12,18,15,10,colors[2]]]) {
-    for (let i=0;i<count;i++) {
-      const angle=rand()*2*Math.PI, d=rand()*r, size=col===colors[2]?1.4+rand()*2.7:5+rand()*4;
-      modelOval(c,cx+Math.cos(angle)*d,cy+Math.sin(angle)*d,size,size*.85,col,angle);
+function modelTreeSprite(kind,variant) {
+  const sprite=document.createElement('canvas');
+  sprite.width=sprite.height=96;
+  const c=sprite.getContext('2d'), rand=modelRandom(2291+kind*147+variant*771);
+  const palette=['#506849','#526a50','#385847','#65704c','#475e45'];
+  const foliage=palette[kind];
+  c.scale(2,2);
+  const lobes=[];
+  for(let i=0;i<22;i++) {
+    const angle=rand()*Math.PI*2, radius=Math.sqrt(rand())*12.4;
+    lobes.push([22+Math.cos(angle)*radius,22+Math.sin(angle)*radius,3+rand()*5]);
+  }
+  for(const [x,y,r] of lobes) modelOval(c,x+3.1,y+3.6,r*1.1,r,'#23332540');
+  for(const [x,y,r] of lobes.sort((a,b)=>b[1]-a[1])) {
+    const glow=c.createRadialGradient(x-r*.35,y-r*.42,.4,x,y,r);
+    glow.addColorStop(0,shadeHex(foliage,1.22+rand()*.16));
+    glow.addColorStop(.64,foliage);glow.addColorStop(1,shadeHex(foliage,.68));
+    modelOval(c,x,y,r,r,glow);
+    for(let i=0;i<17;i++) {
+      const t=rand()*6.283, d=Math.sqrt(rand())*r*.93;
+      modelOval(c,x+Math.cos(t)*d,y+Math.sin(t)*d,.35+rand()*.65,.35+rand()*.65,
+        rand()<.52?'#c3c3934a':'#253c2b54');
     }
   }
-  return t;
+  return sprite;
 }
-const modelTreeSprites = [0,1,2,3,4].map(modelTreeSprite);
+const modelTreeSprites=Array.from({length:20},(_,i)=>modelTreeSprite(i%5,Math.floor(i/5)));
 function modelCar(c, x, y, angle, color, w = 4.6, h = 10) {
   c.save(); c.translate(x,y); c.rotate(angle);
   modelOval(c,1,1.8,w*.67,h*.55,'#2b302775');
@@ -3329,7 +3368,7 @@ function nearRail(x, y, m) {
 }
 function roadOf([type, pts, homes]) { return { type, pts, homes: homes || [], left: Math.min(...pts.map(p => p[0])), right: Math.max(...pts.map(p => p[0])) }; }
 const BOTH = [-1, 1], NORTH = [-1], SOUTH = [1];
-const ROAD5501 = [[0, 300], [1200, 270], [2000, 230], [2531, 189], [2756, 140], [3027, 70], [3283, 75], [3520, 122], [3865, 150], [4196, 166], [4439, 184], [4853, 203], [5200, 205], [5600, 190], [6037, 125], [6521, 78], [6950, 42], [7230, 30], [7287, 0], [7350, -40], [7728, -58], [8441, -109], [9164, -196], [10000, -260]];
+const ROAD5501 = [[0, 300], [1200, 270], [2000, 230], [2531, 189], [2756, 140], [3027, 70], [3283, 75], [3520, 122], [3865, 150], [4196, 166], [4439, 184], [4853, 203], [5200, 205], [5600, 190], [6037, 125], [6521, 78], [6950, 42], [7140, 37], [7190, 43], [7220, 44], [7241, 39], [7261, 26], [7287, 0], [7313, -26], [7332, -39], [7353, -45], [7382, -44], [7430, -36], [7490, -39], [7728, -58], [8441, -109], [9164, -196], [10000, -260]];
 const modelRoads = [
   [2, ROAD5501],
   [1, [[4122, 172], [4128, 90], [4132, 0], [4136, -126], [4196, -239], [4249, -285], [4330, -330], [4420, modelTop]]],
@@ -3344,30 +3383,27 @@ const modelRoads = [
   [0, [[6772, 64], [6800, 300], [6820, modelBottom]]],
   [0, [[7728, -58], [7760, -250], [7790, modelTop]]],
   [0, [[8441, -109], [8460, 120], [8480, modelBottom]]],
-].map(roadOf);
+].map(([type,pts,homes]) => roadOf([type, alignedPath(pts), homes]));
 const CROSSINGS = [
   { name: 'KITE bejáró út', a: [4131, -42], b: [4133, 42], w: 9, ty: [0] },
-  { name: '5501. sz. út', a: [7262, 40], b: [7316, -40], w: 15, ty: [0] },
+  { name: '5501. sz. út', a: [7261, 26 + alignmentY(7261)], b: [7313, -26 + alignmentY(7313)], w: 15, ty: [alignmentY(7287)] },
 ];
 const OVERPASS = null;
-const WATER = [
-  [[4975, 160], [4989, 168], [5004, 162]],
-  [[5498, 128], [5511, 132], [5526, 128]],
-];
+const WATER = [];
 const PONDS = [[4989, 168, 16, 9], [5511, 132, 14, 8]];
 const FIELDS = [
-  ['#b49d74', [[0, -60], [2530, -60], [2530, modelTop], [0, modelTop]], .35, '#9a855d'],
-  ['#8f6e4e', [[2530, -66], [4100, -66], [4100, modelTop], [2530, modelTop]], -.2, '#775a3e'],
-  ['#9b7a57', [[4300, -300], [4590, -300], [4590, modelTop], [4300, modelTop]], .2, '#7f6346'],
-  ['#a88c63', [[4830, -160], [5750, -160], [5750, modelTop], [4830, modelTop]], 1.3, '#8c7450'],
-  ['#8d6c4c', [[5860, -40], [6617, -40], [6617, modelTop], [5860, modelTop]], .1, '#73573c'],
-  ['#b9a47a', [[6744, -40], [7300, -40], [7740, -90], [7740, modelTop], [6744, modelTop]], -.4, '#9c8862'],
-  ['#977353', [[7790, -95], [10000, -290], [10000, modelTop], [7790, modelTop]], .6, '#7a5c41'],
-  ['#ad9468', [[7400, 60], [10000, 60], [10000, modelBottom], [7400, modelBottom]], -.15, '#927b55'],
-  ['#8e6d4d', [[0, 330], [2380, 250], [2290, modelBottom], [0, modelBottom]], .05, '#73583d'],
-  ['#b29a70', [[2460, 260], [3520, 160], [4100, 200], [6560, 120], [6560, modelBottom], [2400, modelBottom]], -.08, '#97815b'],
-  ['#9a7856', [[6790, 300], [7350, 60], [7400, modelBottom], [6830, modelBottom]], .5, '#7d6043'],
-];
+  ['#b49d74', [[0, -60], [2530, -60], [2530, modelTop - 700], [0, modelTop - 700]], .35, '#9a855d'],
+  ['#8f6e4e', [[2530, -66], [4100, -66], [4100, modelTop - 700], [2530, modelTop - 700]], -.2, '#775a3e'],
+  ['#9b7a57', [[4300, -300], [4590, -300], [4590, modelTop - 700], [4300, modelTop - 700]], .2, '#7f6346'],
+  ['#a88c63', [[4830, -160], [5750, -160], [5750, modelTop - 700], [4830, modelTop - 700]], 1.3, '#8c7450'],
+  ['#8d6c4c', [[5860, -40], [6617, -40], [6617, modelTop - 700], [5860, modelTop - 700]], .1, '#73573c'],
+  ['#b9a47a', [[6744, -40], [7300, -40], [7740, -90], [7740, modelTop - 700], [6744, modelTop - 700]], -.4, '#9c8862'],
+  ['#977353', [[7790, -95], [10000, -290], [10000, modelTop - 700], [7790, modelTop - 700]], .6, '#7a5c41'],
+  ['#ad9468', [[7400, 60], [10000, 60], [10000, modelBottom + 500], [7400, modelBottom + 500]], -.15, '#927b55'],
+  ['#8e6d4d', [[0, 330], [2380, 250], [2290, modelBottom + 500], [0, modelBottom + 500]], .05, '#73583d'],
+  ['#b29a70', [[2460, 260], [3520, 160], [4100, 200], [6560, 120], [6560, modelBottom + 500], [2400, modelBottom + 500]], -.08, '#97815b'],
+  ['#9a7856', [[6790, 300], [7350, 60], [7400, modelBottom + 500], [6830, modelBottom + 500]], .5, '#7d6043'],
+].map(([color, pts, angle, line]) => [color, alignedPath(pts, true), angle, line]);
 const FOREST = [
   [[2530, -60], [3411, -60], [3411, -20], [2530, -20]],
   [[4167, -65], [4634, -65], [4634, -21], [4167, -21]],
@@ -3381,16 +3417,32 @@ const FOREST = [
   [[5699, 40], [6514, 40], [6514, 112], [5699, 120]],
   [[7330, 30], [9000, 30], [9000, 60], [7330, 60]],
   [[7400, -60], [8400, -112], [8400, -150], [7400, -100]],
-  [[0, 40], [2400, 40], [2400, 72], [0, 66]],
-];
+  [[0, 17], [790, 18], [1350, 19], [1830, 26], [2400, 18], [2400, 45], [2020, 54], [1550, 38], [980, 97], [520, 83], [0, 53]],
+  [[0,-16],[0,-68],[530,-77],[970,-45],[1410,-68],[1900,-37],[2320,-45],[2530,-61],[2530,-17]],
+  [[7450,-17],[7800,-38],[8330,-65],[8990,-110],[9690,-165],[10000,-200],[10000,-20]],
+  [[8020,62],[8160,61],[7990,510],[7900,560]],
+  [[8940,-132],[9010,-143],[9160,-850],[9070,-850]],
+ ].map((pts,index) => {
+  const border=[], random=modelRandom(771+index);
+  for(let i=0;i<pts.length;i++) {
+    const [x,y]=pts[i],[bx,by]=pts[(i+1)%pts.length];
+    const dx=bx-x,dy=by-y,len=Math.hypot(dx,dy),count=Math.ceil(len/24);
+    for(let j=0;j<count;j++) {
+      const t=j/count,offset=j ? (random()-.5)*15 : 0;
+      const xx=x+dx*t-dy/len*offset;
+      border.push([xx,y+dy*t+dx/len*offset+alignmentY(xx)]);
+    }
+  }
+  return border;
+});
 const LANDUSE = [
-  ['#bdb8a6', [[4560, -300], [4840, -300], [4840, -120], [4560, -120]]],
+  ['#b3a78d', [[4408,-348],[4758,-525],[4906,-258],[4556,-77]]],
   ['#b9b29e', [[4901, 36], [5476, 36], [5476, 188], [4901, 188]]],
   ['#a9a293', [[5357, 36], [5763, 40], [5763, 151], [5485, 151], [5357, 81]]],
   ['#c2bba5', [[4760, 36], [4880, 36], [4880, 84], [4760, 84]]],
 ];
 const HALLS = [
-  [4600, -279, 205, 92, '#dcdcd6'], [4618, -180, 150, 42, '#c9cbc4'],
+  
   [5106, 104, 222, 62, '#c6c8c2'], [5150, 50, 70, 24, '#b5b1a5'], [5650, 60, 40, 22, '#9fa3a0'],
 ];
 const SOLAR = [];
@@ -3420,6 +3472,7 @@ const modelProps = (() => {
   const free = (x, y, r) => !houses.some(p => Math.abs(x - p.x) < r + p.r && Math.abs(y - p.y) < r + p.r);
   const tree = (x, y, r, kind) => { if (clear(x, y, 2) && free(x, y, 2)) trees.push({ x, y, r, kind }); };
   const addHouse = (p, force) => {
+    p.y += alignmentY(p.x);
     p.r = Math.max(p.w, p.h) / 2 + 2;
     if (force !== true && (!clear(p.x, p.y, p.r) || (!force && blocked(p.x, p.y, p.r)) || !free(p.x, p.y, p.r))) return false;
     houses.push(p); return true;
@@ -3434,7 +3487,7 @@ const modelProps = (() => {
   };
   addHouse({ x: 4240, y: 48, w: 16, h: 11, angle: 0, roof: 0, lot: 0 }, true);
   addHouse({ x: 4256, y: 62, w: 7, h: 6, angle: 0, roof: 3, lot: 0 }, true);
-  addHouse({ x: 4826, y: 58, w: 44, h: 15, angle: 0, roof: 5, lot: 0 }, true);
+  addHouse({ x: 4826, y: 58, w: 44, h: 18, angle: 0, roof: 6, lot: 0 }, true);
   addHouse({ x: 4866, y: 62, w: 14, h: 10, angle: 0, roof: 2, lot: 0 }, true);
   addHouse({ x: 4790, y: 72, w: 10, h: 8, angle: 0, roof: 3, lot: 0 }, true);
   addHouse({ x: 6297, y: -31, w: 16, h: 11, angle: 0, roof: 0, lot: 0 }, true);
@@ -3471,11 +3524,12 @@ const modelProps = (() => {
     const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), bt = Math.max(...ys), n = Math.round((r - l) * (bt - t) / 55);
     for (let j = 0; j < n; j++) {
       const x = l + rand() * (r - l), y = t + rand() * (bt - t), size = 3.5 + rand() * 6.5;
-      if (!inPoly(x, y, poly) || !clear(x, y, 1)) continue;
+      if (!inPoly(x, y, poly) || !clear(x, y, 1) || !free(x,y,size)) continue;
+      if (x>4490 && x<4910 && y < -90 - .5*(x-4548)) continue;
       trees.push({ x, y, r: size, kind: Math.floor(rand() * 5) });
     }
   }
-  along(ROAD5501, () => 9 + rand() * 14, (x, y, ux, uy) => {
+  along(modelRoads[0].pts, () => 9 + rand() * 14, (x, y, ux, uy) => {
     for (const side of [-1, 1]) if (rand() < .55) tree(x - uy * side * (13 + rand() * 6), y + ux * side * (13 + rand() * 6), 3 + rand() * 4, rand() < .5 ? 0 : 2);
   });
   for (const [x0, y0, x1, y1] of [[2530, -62, 4100, -66], [4840, -162, 5750, -162], [0, 330, 2380, 252]]) {
@@ -3546,14 +3600,11 @@ function modelPlatform(c, l, r, y, w) {
   modelRect(c, l, y - w / 2, r - l, w, '#c9c5b2');
   modelRect(c, l, y - w / 2, r - l, .9, '#f2e7b6');
   modelRect(c, l, y + w / 2 - .9, r - l, .9, '#f2e7b6');
-  const cl = l + (r - l) * .18, cr = r - (r - l) * .22;
-  modelRect(c, cl + 2, y - w * .3 + 1.6, cr - cl, w * .6, '#2a312b47');
-  modelRect(c, cl, y - w * .3, cr - cl, w * .6, '#7d8a8b');
-  modelRect(c, cl, y - w * .3, cr - cl, w * .2, '#a9b4b2');
-  for (let x = cl + 6; x < cr - 2; x += 18) modelRect(c, x, y - w * .3, .9, w * .6, '#5f6a6a');
+  const cl = l + 5, cr = r - 5;
+  for (let x = cl; x < cr; x += 5.2) modelRect(c,x,y-w/2+.9,.3,w-1.8,'#898779');
   for (let x = l + 16; x < r - 8; x += 40) { modelRect(c, x, y - .6, 2.4, 1.2, '#59605a'); }
 }
-function modelField(c, color, pts, angle, line) {
+function modelField(c, color, pts, angle, line, tile) {
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys);
   modelPoly(c, pts, color);
@@ -3562,11 +3613,24 @@ function modelField(c, color, pts, angle, line) {
   c.lineWidth = .9; c.strokeStyle = line + '7a'; c.beginPath();
   for (let d = -R; d < R; d += 4.2) { c.moveTo(cx + ca * -R - sa * d, cy + sa * -R + ca * d); c.lineTo(cx + ca * R - sa * d, cy + sa * R + ca * d); }
   c.stroke();
+  // Paired wheel tracks, with rounded headland turns at the field edge.
+  c.save(); c.translate(cx,cy); c.rotate(angle);
+  for(let offset=-R;offset<R;offset+=74) {
+    const turn=(r-l)*.31 + 9*Math.sin(offset*.021);
+    for(const delta of [-1.4,1.4]) {
+      c.beginPath(); c.moveTo(-R,offset+delta); c.lineTo(turn,offset+delta);
+      c.arc(turn,offset+10,10-delta,-Math.PI/2,Math.PI/2);
+      c.lineTo(-R,offset+20-delta); c.lineWidth=1.1;c.strokeStyle='#4e3e352f';c.stroke();
+    }
+  }
+  c.restore();
   const rand = modelRandom(Math.round(l * 7 + t));
   for (let i = 0; i < (r - l) * (b - t) / 2600; i++) {
     const x = l + rand() * (r - l), y = t + rand() * (b - t), s = 20 + rand() * 50;
+    const dark = rand() < .5;
+    if (x+s < tile[0] || x-s > tile[2] || y+s < tile[1] || y-s > tile[3]) continue;
     const g = c.createRadialGradient(x, y, 1, x, y, s);
-    g.addColorStop(0, rand() < .5 ? '#6f6a4a26' : '#e3d8a630'); g.addColorStop(1, '#00000000');
+    g.addColorStop(0, dark ? '#6f6a4a26' : '#e3d8a630'); g.addColorStop(1, '#00000000');
     modelRect(c, x - s, y - s, s * 2, s * 2, g);
   }
   c.restore();
@@ -3669,11 +3733,60 @@ function modelLevelCrossing(c, { a, b, w, ty: tys = [0, 16] }) {
     }
   }
 }
+function kiteDepot(c) {
+  c.save();
+  c.translate(4548,-102); c.rotate(-.465);
+  modelRect(c,0,-290,390,310,'#a69e8c');
+  for(let x=0;x<390;x+=15) for(let y=-286;y<18;y+=18) {
+    c.strokeStyle='#79776955'; c.lineWidth=.6; c.strokeRect(x,y,15,18);
+  }
+  modelHall(c,18,-77,173,63,'#c7c1af');
+  modelRect(c,18,-76,173,16,'#424647');
+  for(let i=0;i<4;i++) modelHall(c,231,-263+i*48,119,30,'#a6a396');
+  for(let i=0;i<3;i++) {
+    const x=202+i*36;
+    const g=c.createLinearGradient(x,0,x+28,0);
+    g.addColorStop(0,'#93948a');g.addColorStop(.4,'#eeeee2');g.addColorStop(1,'#a7a89c');
+    modelRect(c,x,-86,28,64,g);
+    for(let y=-82;y<-24;y+=6) modelRect(c,x,y,28,.55,'#73756e55');
+  }
+  for(let row=0;row<3;row++) for(let i=0;i<13;i++) {
+    const x=315+i*4,y=-57+row*6;
+    modelRect(c,x+1,y+1,3.8,4.7,'#6e6c63'); modelRect(c,x,y,3.7,4.5,'#e1ddc9');
+  }
+  c.restore();
+}
 function modelSites(c) {
-  for (const [x, y, rx, ry] of PONDS) { modelOval(c, x, y, rx + 2, ry + 2, '#6f7c58'); modelOval(c, x, y, rx, ry, '#4f7470'); modelOval(c, x - 2, y - 1.5, rx * .6, ry * .4, '#7aa3a066'); }
+  kiteDepot(c);
+  // Service loop, loading apron and timber stacks.
+  const loop=[[4901,193],[4930,160],[4980,111],[5012,75],[5050,54],[5150,45],[5440,49],[5450,125],[5426,162],[5300,176],[5080,174],[4990,152]];
+  strokePoly(c,loop,'#7c766b',12,null,'round');
+  strokePoly(c,loop,'#afa89a',9,null,'round');
+  for (const [x,y,rx,ry] of PONDS) {
+    modelRect(c,x-rx-3,y-ry-3,2*rx+6,2*ry+6,'#858475');
+    modelRect(c,x-rx-1,y-ry-1,2*rx+2,2*ry+2,'#b1aa94');
+    modelRect(c,x-rx,y-ry,2*rx,2*ry,'#335851');
+    modelRect(c,x-rx,y-ry,2*rx,1.4,'#203c36');
+  }
+  for(const [x,y] of [[5372,100],[5381,100],[5415,146]]) modelTruck(c,x,y,0,'#d7cdb9','#bfc1b6',26);
+  for(const [x,y] of [[5118,113],[5205,111],[5257,110]]) {
+    modelRect(c,x,y,11,5,'#928f81'); modelRect(c,x-1,y-1,11,5,'#d3d0c0');
+  }
   const logs = modelRandom(5501);
-  for (let row = 0; row < 4; row++) for (let x = 5034; x < 5180; x += 10 + logs() * 6) {
-    const y = 46 + row * 18 + logs() * 3, w = 7 + logs() * 3, h = 12 + logs() * 3;
+  // Raised loading apron, coping stones and the two station access paths.
+  strokePoly(c,[[4784,38],[4873,38],[4906,49]],'#d5c8ac',4);
+  strokePoly(c,[[4838,72],[4870,93],[4890,134],[4910,179],[4921,199]],'#c0b59b',5.8,null,'round');
+  for(let x=4950;x<5340;x+=12) {
+    modelRect(c,x,34.8,11.4,1.5,'#c9bda4');
+    modelRect(c,x,36.3,11.4,1,'#615d51');
+  }
+  // Timber handler viewed from above, beside the stacks.
+  c.save(); c.translate(5165,59); c.rotate(-.43);
+  modelRect(c,-4,-7,8,15,'#343732');modelRect(c,-3,-5,6,9,'#a38544');
+  modelRect(c,-2,-5,3,3,'#53666a');strokePoly(c,[[1,0],[7,-9],[12,-12]],'#4e5451',1.8);
+  c.restore();
+  for (let row = 0; row < 3; row++) for (let x = 5034; x < 5150; x += 9 + logs() * 5) {
+    const y = 52 + row * 16 + 17 * Math.pow((x-5120)/90,2) + logs() * 2, w = 7 + logs() * 3, h = 12 + logs() * 3;
     modelRect(c, x + 1.5, y + 1.5, w, h, '#2a221a55');
     modelRect(c, x, y, w, h, ['#8c6a46', '#9b774f', '#7a5b3c'][Math.floor(logs() * 3)]);
     for (let k = 1; k < 4; k++) modelRect(c, x, y + h * k / 4, w, .5, '#5a432c');
@@ -3683,7 +3796,8 @@ function modelSites(c) {
     const r = modelRandom(seed);
     for (let n = 0; n < (x1 - x0) * (y1 - y0) / 14; n++) {
       const x = x0 + r() * (x1 - x0), y = y0 + r() * (y1 - y0);
-      if (!inPoly(x, y, LANDUSE[2][1])) continue;
+      if (!inPoly(x, y, LANDUSE[2][1]) || (Math.abs(x-5511)<19 && Math.abs(y-132)<13)) continue;
+      if (Math.sin(x*.033)+Math.sin(y*.064)+Math.cos(x*.023+y*.031)<-.68) continue;
       const rr = 1.3 + r() * .9;
       modelOval(c, x, y, rr, rr, r() < .3 ? '#3a3a38' : '#1f201f');
       modelOval(c, x, y, rr * .45, rr * .45, '#55574f');
@@ -3721,8 +3835,8 @@ function paintModelTile(c, start, end, y0, y1) {
     modelRect(c, px - r, py - r, r * 2, r * 2, cloud);
   }
   const span = pts => { const xs = pts.map(p => p[0]); return Math.max(...xs) >= start - 20 && Math.min(...xs) <= end + 20; };
-  for (const [color, pts, angle, line] of FIELDS) if (span(pts)) modelField(c, color, pts, angle, line);
-  for (const pts of FOREST) if (span(pts)) { modelPoly(c, pts, '#4b6740'); modelPath(c, pts); c.strokeStyle = '#3a522f90'; c.lineWidth = 3; c.stroke(); }
+  for (const [color, pts, angle, line] of FIELDS) if (span(pts)) modelField(c, color, pts, angle, line,[start,y0,end,y1]);
+  for (const pts of FOREST) if (span(pts)) { modelPoly(c, pts, '#4d5e43'); modelPath(c, pts); c.strokeStyle = '#3a522f90'; c.lineWidth = 3; c.stroke(); }
   for (const [color, pts] of LANDUSE) {
     if (!span(pts)) continue;
     modelPoly(c, pts, color);
@@ -3750,13 +3864,13 @@ function paintModelTile(c, start, end, y0, y1) {
     for (const r of rs) strokePoly(c, r.pts, '#354336', ROAD_W[r.type] + 5, null, 'round');
     for (const r of rs) strokePoly(c, r.pts, '#b9b7a1', ROAD_W[r.type] + 2, null, 'round');
     for (const r of rs) strokePoly(c, r.pts, ['#b6aa8b', '#838b84', '#687573'][r.type], ROAD_W[r.type], null, 'round');
-    for (const r of rs) if (r.type === 2) { strokePoly(c, r.pts, '#eee1b29e', .8, [8, 7]); }
+    for (const r of rs) if (r.type === 2) { drawRoadMargins(c,r.pts); strokePoly(c, r.pts, '#eee1b29e', .8, [8, 7]); }
   }
   for (const [x, y, w, h, roof] of HALLS) if (x + w > start - 20 && x < end + 20) {
     if (w > 400) modelWarehouse(c); else modelHall(c, x, y, w, h, roof);
   }
-  if (end > 4100 && start < 5800) modelSites(c);
-  if (end > 4700 && start < 5200) for (const [l, r, y, w] of PLATFORMS) modelPlatform(c, l, r, y, w);
+  if (end > 4100 && start < 5820) modelSites(c);
+  if (end > 4760 && start < 5110) for (const [l, r, y, w] of PLATFORMS) modelPlatform(c, l, r, y, w);
   for (const [x, y, a, col] of modelProps.cars) if (x >= start - 10 && x <= end + 10) modelCar(c, x, y, a + Math.PI / 2, col, 3.4, 7.2);
   const near = p => p.x >= start - 75 && p.x <= end + 75;
   for (const p of modelProps.houses) if (near(p)) modelLot(c, p);
@@ -3768,7 +3882,7 @@ function paintModelTile(c, start, end, y0, y1) {
     if (!kind) { modelHouse(c, o); continue; }
     const { x, y, r } = o, d = 2.6 * r;
     modelOval(c, x + d * .2, y + d * .08, d * .34, d * .17, '#1d281f55', -.35);
-    c.drawImage(modelTreeSprites[o.kind], x - d * .43, y - d * .39 - d * .16, d, d);
+    c.drawImage(modelTreeSprites[o.kind + 5*(Math.abs(Math.floor(x*7+y*13))%4)], x - d * .43, y - d * .39 - d * .16, d, d);
   }
 }
 function drawModelTerrain(c, cm) {
@@ -3787,7 +3901,17 @@ function drawModelTerrain(c, cm) {
   c.restore();
   drawTiles(c, cm, modelTileCache, 'm', paintModelTile);
 }
-function drawModelCars() { return []; }
+// Render road markings from the same centreline as the asphalt.
+function drawRoadMargins(c, pts) {
+  for (const side of [-1,1]) {
+    const edge=pts.map(([x,y],i) => {
+      const a=pts[Math.max(0,i-1)], b=pts[Math.min(pts.length-1,i+1)];
+      const dx=b[0]-a[0], dy=b[1]-a[1], k=side*6.4/Math.hypot(dx,dy);
+      return [x-dy*k,y+dx*k];
+    });
+    strokePoly(c,edge,'#ddd8c099',.65);
+  }
+}
 function inWorld(c, cm, fn) {
   const [ox, oy] = W2S(cm, 0, 0);
   c.save(); c.translate(ox, oy); c.scale(cm.z, cm.z); fn(c); c.restore();
@@ -3847,7 +3971,7 @@ function drawScene(c, cm) {
     drawModelRails(c, pp, k, z);
     if (hover && hover.type === 'section' && hover.id === e.sec && hover.cv === c.canvas) strokePoly(c, pp, '#ffffff40', 9);
   }
-  drawModelCars(c, cm);
+
   if (document.documentElement.dataset.theme === 'dark') {
     c.save(); c.globalCompositeOperation = 'multiply'; c.fillStyle = '#8f9bcc'; c.fillRect(0, 0, cm.w, cm.h);
     c.globalCompositeOperation = 'source-over'; c.fillStyle = 'rgba(16,26,66,.16)'; c.fillRect(0, 0, cm.w, cm.h); c.restore();
@@ -3869,8 +3993,9 @@ function drawScene(c, cm) {
     c.fillStyle = '#e8dfc6'; c.fillRect(tx - tw / 2, ty - fs * 0.8, tw, fs * 1.6); c.strokeStyle = '#16130e'; c.lineWidth = 2; c.strokeRect(tx - tw / 2, ty - fs * 0.8, tw, fs * 1.6);
     c.fillStyle = '#16130e'; c.fillText('MÁTÉHÁZAPUSZTA', tx, ty + 1);
     hits.push({ type: 'station', x: tx, y: ty, rx: tw / 2, ry: fs });
-    const lab = (txt, x, y) => { const [a, b] = W2S(cm, x, y); const f2 = Math.round(clamp(11 * k, 9, 13)); c.font = `700 ${f2}px "Courier New", monospace`; const w2 = c.measureText(txt).width; c.fillStyle = '#16130eb0'; c.fillRect(a - w2 / 2 - 3, b - f2 * 0.7, w2 + 6, f2 * 1.4); c.fillStyle = '#f1e6c4'; c.fillText(txt, a, b + 0.5); };
-    for (const [txt, x, y] of [['5501. sz. út', 3300, 96], ['5501. sz. út', 8600, -150], ['KITE telephely', 4700, -315], ['fatelep', 5260, 205], ['gumiabroncs-telep', 5620, 172], ['II. sz. őrhely', 4240, 82], ['I. sz. őrhely', 6297, -62], ['AS 657', 7330, 70], ['KITE iparvágány', 4800, -200]]) lab(txt, x, y);
+    const lab = (txt, x, y) => { if (cm.z < .42) return;
+      const [a, b] = W2S(cm, x, y + alignmentY(x)); const f2 = Math.round(clamp(11 * k, 9, 13)); c.font = `700 ${f2}px "Courier New", monospace`; const w2 = c.measureText(txt).width; c.fillStyle = '#16130eb0'; c.fillRect(a - w2 / 2 - 3, b - f2 * 0.7, w2 + 6, f2 * 1.4); c.fillStyle = '#f1e6c4'; c.fillText(txt, a, b + 0.5); };
+    for (const [txt, x, y] of [['5501. sz. út', 3300, 96], ['5501. sz. út', 8600, -150], ['KITE telephely', 4700, -315], ['Forest Cargo · fatelep', 5240, 202], ['Treadway · abroncstelep', 5630, 157], ['II. sz. őrhely', 4240, 82], ['I. sz. őrhely', 6297, -62], ['AS 657', 7330, 70], ['KITE iparvágány', 4800, -200]]) lab(txt, x, y);
   }
   for (const L of Object.values(LINES)) {
     if (!L.dir) continue;
@@ -7901,6 +8026,8 @@ function setViewButton(mode) {
   $('#btnFit').setAttribute('aria-pressed', mode === 'station');
   $('#btnLine').setAttribute('aria-pressed', mode === 'line');
   $('#btnHouse').setAttribute('aria-pressed', mode === 'building');
+  $('#btnBajaCurve').setAttribute('aria-pressed', mode === 'baja');
+  $('#btnCrossing').setAttribute('aria-pressed', mode === 'crossing');
 }
 function fit(mode) {
   follow = null;
@@ -7910,9 +8037,15 @@ function fit(mode) {
     cam.z = Math.max(Math.min(cam.w / 2200, cam.h / 300), cam.h / (modelBottom - modelTop));
     return;
   }
+  if (mode === 'baja' || mode === 'crossing') {
+    cam.x = mode === 'baja' ? 1350 : 7287;
+    cam.y = alignmentY(cam.x) + (mode === 'baja' ? 70 : 0);
+    cam.z = Math.min(cam.w / (mode === 'baja' ? 2350 : 750), cam.h / (mode === 'baja' ? 560 : 350));
+    return;
+  }
   cam.x = mode === 'line' ? MAPW / 2 : mode === 'building' ? 4840 : 5400;
-  cam.y = mode === 'building' ? 40 : mode === 'line' ? 0 : 0;
-  if (mode === 'line') cam.z = cam.w / (MAPW + 100);
+  cam.y = mode === 'building' ? 40 : mode === 'line' ? 110 : 0;
+  if (mode === 'line') cam.z = Math.min(cam.w / (MAPW + 100),cam.h / 1450);
   else if (mode === 'building') cam.z = Math.min(cam.w / 900, cam.h / 420);
   else cam.z = Math.max(Math.min(cam.w / 2900, cam.h / 420), cam.h / (modelBottom - modelTop));
 }
@@ -7994,6 +8127,8 @@ function fitSmooth(mode) {
 }
 $('#btnFit').onclick = () => fitSmooth('station');
 $('#btnLine').onclick = () => fitSmooth('line');
+$('#btnBajaCurve').onclick = () => fitSmooth('baja');
+$('#btnCrossing').onclick = () => fitSmooth('crossing');
 $('#btnHouse').onclick = () => fitSmooth('building');
 $('#zoomOut').onclick = () => zoomMap(0.75);
 $('#zoomIn').onclick = () => zoomMap(4 / 3);
