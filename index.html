@@ -4633,8 +4633,8 @@ function shLever(c, x, kind, rev, label, key, cx = PW / 2) {
   const poly = (X, r, a0 = 0, a1 = Math.PI * 2, n = 48) => { c.beginPath(); for (let i = 0; i <= n; i++) { const p = rimPt(X, a0 + (a1 - a0) * i / n, r); i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); } };
   const Xf = x + side * th / 2, Xb = x - side * th / 2, Xa = x + side * (th / 2 + 2.5);
   const foot = pr(x, cy + R - 4, 0);
-  c.fillStyle = '#18332b'; c.fillRect(foot[0] - 4, foot[1], 8, 412 - foot[1]);
-  c.fillStyle = '#0d1f1a'; c.fillRect(foot[0] - 9, 408, 18, 6);
+  c.fillStyle = '#0e1f19'; c.fillRect(foot[0] - 4, foot[1], 8, 412 - foot[1]);
+  c.fillStyle = '#08120f'; c.fillRect(foot[0] - 9, 408, 18, 6);
   shShade(c, 5, 6, 10, .55); poly(Xb, R); c.fillStyle = shLevPaint(col, .4); c.fill(); shNoShade(c);
   for (let i = 0; i < 48; i++) {
     const a0 = i / 48 * Math.PI * 2, a1 = (i + 1) / 48 * Math.PI * 2;
@@ -4814,6 +4814,7 @@ function drawPostPanel(c, side, hits, T, hl) {
   const beam = (y, h) => { const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#2f6e54'); g.addColorStop(.3, '#20573f'); g.addColorStop(1, '#0f3023'); c.fillStyle = g; c.fillRect(18, y, PW - 36, h); c.fillStyle = '#ffffff26'; c.fillRect(18, y, PW - 36, 1); };
   beam(340, 9); beam(398, 18);
   for (const lxp of [24, PW / 2 - 4, PW - 32]) { const g = c.createLinearGradient(lxp, 0, lxp + 10, 0); g.addColorStop(0, '#2c6a50'); g.addColorStop(1, '#10301f'); c.fillStyle = g; c.fillRect(lxp, 309, 10, 111); }
+  c.fillStyle = 'rgba(0,6,4,.5)'; c.fillRect(18, 306, PW - 36, 114);
   const levers = postLevers(side), n = levers.length + S.local.length + (S.ks ? 1 : 0);
   const gap = (PW - 70) / n;
   const lx = i => 46 + i * gap;
