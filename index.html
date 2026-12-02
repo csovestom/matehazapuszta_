@@ -4789,9 +4789,31 @@ function drawPostPanel(c, side, hits, T, hl) {
   c.fillStyle = '#0c2a20'; c.fillRect(18, 306, PW - 36, 3);
   const under = c.createLinearGradient(0, 309, 0, 420); under.addColorStop(0, '#060b09'); under.addColorStop(1, '#101c18');
   c.fillStyle = under; c.fillRect(18, 309, PW - 36, 111);
-  const beam = (y, h) => { const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#3f8c6b'); g.addColorStop(.3, '#2a7253'); g.addColorStop(1, '#15402f'); c.fillStyle = g; c.fillRect(18, y, PW - 36, h); c.fillStyle = '#ffffff26'; c.fillRect(18, y, PW - 36, 1); };
+  {
+    const lvN = postLevers(side).length, nAll = lvN + S.local.length + (S.ks ? 1 : 0), gp = (PW - 70) / nAll, xs = Array.from({ length: lvN }, (_, i) => 46 + i * gp);
+    for (let k = 0; k < 9; k++) { const px = 22 + k * (PW - 44) / 9; c.fillStyle = k % 2 ? '#0f201a' : '#0c1a15'; c.fillRect(px, 312, (PW - 44) / 9 - 2, 104); c.fillStyle = '#ffffff0a'; c.fillRect(px, 312, 1, 104); for (const ry of [318, 408]) { c.beginPath(); c.arc(px + 6, ry, 1.3, 0, 7); c.fillStyle = '#1f3a30'; c.fill(); } }
+    c.save(); c.beginPath(); c.rect(18, 309, PW - 36, 111); c.clip();
+    c.strokeStyle = '#132a22'; c.lineWidth = 5;
+    for (let k = 0; k < 4; k++) { const bx = 40 + k * (PW - 90) / 3; c.beginPath(); c.moveTo(bx, 350); c.lineTo(bx + 60, 396); c.moveTo(bx + 60, 350); c.lineTo(bx, 396); c.stroke(); }
+    const shaft = (y, r) => { const g = c.createLinearGradient(0, y - r, 0, y + r); g.addColorStop(0, '#3e4846'); g.addColorStop(.4, '#252c2b'); g.addColorStop(1, '#0b0f0e'); c.fillStyle = g; c.fillRect(18, y - r, PW - 36, r * 2); };
+    c.restore();
+    shaft(326, 3.5); shaft(372, 4.5);
+    for (const x of xs) {
+      c.fillStyle = '#161b1a'; c.fillRect(x - 6, 312, 3, 104); c.fillRect(x + 4, 312, 3, 104);
+      c.fillStyle = '#2a3230'; c.fillRect(x - 6, 312, 1, 104);
+      for (let y = 346; y < 412; y += 5.5) { c.beginPath(); c.ellipse(x + 11, y, 1.6, 2.6, 0, 0, 7); c.strokeStyle = '#3b3a35'; c.lineWidth = 1.1; c.stroke(); }
+      const pg = c.createRadialGradient(x - 2, 404, 1, x, 406, 9); pg.addColorStop(0, '#4a5452'); pg.addColorStop(1, '#141918');
+      c.beginPath(); c.ellipse(x, 406, 8, 5, 0, 0, 7); c.fillStyle = pg; c.fill();
+      c.beginPath(); c.ellipse(x, 372, 4, 6, 0, 0, 7); c.fillStyle = '#323a38'; c.fill();
+    }
+    const vg = c.createLinearGradient(0, 309, 0, 340); vg.addColorStop(0, 'rgba(0,0,0,.7)'); vg.addColorStop(1, 'rgba(0,0,0,0)');
+    c.fillStyle = vg; c.fillRect(18, 309, PW - 36, 31);
+    const sg = c.createLinearGradient(18, 0, PW - 18, 0); sg.addColorStop(0, 'rgba(0,0,0,.45)'); sg.addColorStop(.12, 'rgba(0,0,0,0)'); sg.addColorStop(.88, 'rgba(0,0,0,0)'); sg.addColorStop(1, 'rgba(0,0,0,.45)');
+    c.fillStyle = sg; c.fillRect(18, 309, PW - 36, 111);
+  }
+  const beam = (y, h) => { const g = c.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, '#2f6e54'); g.addColorStop(.3, '#20573f'); g.addColorStop(1, '#0f3023'); c.fillStyle = g; c.fillRect(18, y, PW - 36, h); c.fillStyle = '#ffffff26'; c.fillRect(18, y, PW - 36, 1); };
   beam(340, 9); beam(398, 18);
-  for (const lxp of [24, PW / 2 - 4, PW - 32]) { const g = c.createLinearGradient(lxp, 0, lxp + 10, 0); g.addColorStop(0, '#3a8565'); g.addColorStop(1, '#163f2f'); c.fillStyle = g; c.fillRect(lxp, 309, 10, 111); }
+  for (const lxp of [24, PW / 2 - 4, PW - 32]) { const g = c.createLinearGradient(lxp, 0, lxp + 10, 0); g.addColorStop(0, '#2c6a50'); g.addColorStop(1, '#10301f'); c.fillStyle = g; c.fillRect(lxp, 309, 10, 111); }
   const levers = postLevers(side), n = levers.length + S.local.length + (S.ks ? 1 : 0);
   const gap = (PW - 70) / n;
   const lx = i => 46 + i * gap;
