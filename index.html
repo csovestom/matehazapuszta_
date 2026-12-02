@@ -1194,7 +1194,6 @@ const NDEF = {
   R5: [2350, 435], R8: [3045, 435],
   KTE: [2480, 195],
 };
-// Visual alignment in model coordinates. Operating distances stay in the original chainage.
 function alignmentY(x) {
   if (x < 2600) {
     const t = (2600 - x) / 2600;
@@ -1401,11 +1400,6 @@ const ROUTES = buildRoutes();
 const ROUTE = {};
 for (const route of ROUTES) ROUTE[route.id] = route;
 const LINE_SECS = new Set(Object.values(LINES).flatMap(L => L.secs));
-function edgeRouteLocked(edge) {
-  if (LINE_SECS.has(edge.sec)) return false;
-  const routeId = SEC[edge.sec].lock;
-  return !!routeId && ROUTE[routeId] && ROUTE[routeId].edges.has(edge.id);
-}
 const START_SIGS = new Set(ROUTES.map(r => r.start));
 function nextEdge(E, dir) {
   const node = dir > 0 ? E.b : E.a;
@@ -1770,12 +1764,6 @@ function setRoute(def, withSignal = false) {
   computeAspects();
   return true;
 }
-function jelzoM(id) {
-  const r = activeFrom[id];
-  if (SIGS[id].hivoUntil > now) { SIGS[id].hivoUntil = 0; msg(`${id}: hívójelzés megszüntetve.`, 'warn'); return; }
-  if (!r || !r.sigReq) { msg(`Jelző M!: a(z) ${id} jelző nem mutat szabad jelzést.`, 'info'); return; }
-  r.sigReq = false; r.jm = true; COUNT.JM++; msg(`Jelző M!: ${id} Megállj! állásba kapcsolva, a vágányút lezárva marad. Feloldani kényszeroldással lehet, a jelző addig nem állítható újra szabadra.`, 'warn');
-}
 function cancelRoute(r, silent) {
   for (const s of r.def.secs) if (SEC[s].lock === r.id) SEC[s].lock = null;
   active = active.filter(x => x !== r);
@@ -1786,36 +1774,7 @@ function cancelRoute(r, silent) {
 }
 const KO_DELAY = 180, KO_NEAR = 1200;
 let STORED = [];
-const storedTo = t => STORED.find(q => q.def.end === t || q.def.dest.includes(t));
 function removeStored(q) { STORED = STORED.filter(x => x !== q); }
-function routeToTarget(t) { return active.find(r => r.def.end === t || r.def.dest.includes(t)); }
-function hitKey(t) { return TARGETS[t] ? 'pTarget:' + t : Object.values(ENDB).some(b => b.id === t) ? 'pEnd:' + t : 'pSig:' + t; }
-function approachSec(id) {
-  const s = SIGS[id], x0 = P[s.node][0];
-  const e = EDGES.find(E => (E.a === s.node || E.b === s.node) && Math.sign(P[E.a === s.node ? E.b : E.a][0] - x0) === -s.dir);
-  return e ? e.sec : null;
-}
-function pultRoute(def) {
-  if (STORED.some(q => q.def.start === def.start)) { msg(`A(z) ${def.start} jelzőről már van tárolt vágányút.`, 'err'); return false; }
-  if (!def.shunt && SIGS[def.start].kind !== 'entry') {
-    const before = approachSec(def.start);
-    const fed = active.some(r => r.def.end === def.start) || STORED.some(q => q.def.end === def.start);
-    if (!fed && !(before && SEC[before].occ)) {
-      msg(`${def.name}: a berendezés nem fogadja el. Vonatvágányút a(z) ${def.start} jelzőtől csak akkor állítható, ha előtte jármű áll, vagy a jelzőhöz már van vágányút beállítva vagy tárolva.`, 'err');
-      return false;
-    }
-  }
-  if (SIGS[def.end] && !def.shunt && (active.some(r => r.def.shunt && r.def.start === def.end) || STORED.some(q => q.def.start === def.end))) {
-    msg(`${def.name}: a(z) ${def.end} céljelzőtől továbbvezető ${active.some(r => r.def.shunt && r.def.start === def.end) ? 'tolatóvágányút van beállítva' : 'vágányút van tárolva'}, ezért a kezelés hatástalan.`, 'err');
-    return false;
-  }
-  const p = routeProblem(def);
-  if (!p) return setRoute(def, true);
-  if (STORED.some(q => q.def.secs.some(x => def.secs.includes(x)))) { msg(`${p} Tárolni sem lehet, mert egy már tárolt vágányutat érint.`, 'err'); return false; }
-  STORED.push({ def, at: now });
-  msg(`Vágányút tárolva: ${def.name}. ${p} A gombok villognak, a vágányút a feltétel megszűnésekor magától beáll.`, 'info');
-  return true;
-}
 function serveStored() {
   for (const q of STORED.slice()) {
     if (routeProblem(q.def)) continue;
@@ -1823,66 +1782,12 @@ function serveStored() {
     if (setRoute(q.def, true)) msg(`Tárolt vágányút beállt: ${q.def.name}.`, 'ok');
   }
 }
-function tarolasTorles(t) {
-  const q = storedTo(t);
-  if (!q) { msg(`Tárolástörlés: a(z) ${t} célponthoz nincs tárolt vágányút.` + (routeToTarget(t) ? ' A beállított vágányutat a Vágányút visszavonás gombbal lehet feloldani.' : ''), 'info'); return; }
-  removeStored(q); msg(`Tárolt vágányút törölve: ${q.def.name}.`, 'warn');
-}
-function visszavonas(t) {
-  const r = routeToTarget(t), q = storedTo(t);
-  if (!r) {
-    if (q) { removeStored(q); msg(`Tárolt vágányút törölve: ${q.def.name}.`, 'warn'); }
-    else msg(`Vágányút visszavonás: a(z) ${t} célponthoz nincs beállított vágányút.`, 'info');
-    return;
-  }
-  if (r.train) { msg(`Visszavonás hatástalan: a vonat már behaladt a(z) ${r.def.name} vágányútba. Feloldani csak kényszeroldással lehet.`, 'err'); return; }
-  if (r.forceAt) return;
-  if (q) removeStored(q);
-  r.sigReq = false;
-  if (r.def.shunt) { r.forceAt = now + 60; msg(`Tolatóvágányút visszavonása: ${r.def.name} – Tilos a tolatás!, az oldás 1 perc múlva.`, 'warn'); computeAspects(); return; }
-  COUNT.JM++;
-  const near = trains.find(tr => tr.state === 'run' && tr.nextSig === r.def.start && tr.nextSigDist < KO_NEAR);
-  if (near) {
-    r.forceAt = now + KO_DELAY;
-    msg(`Vágányút visszavonás: ${r.def.name} – a jelző Megállj!, a(z) ${near.no} sz. vonat már a közelítési szakaszban van, ezért az oldás 3 perc múlva történik (Jelző M! számláló: ${COUNT.JM}).`, 'warn');
-  } else {
-    cancelRoute(r, true);
-    msg(`Vágányút visszavonva: ${r.def.name} (Jelző M! számláló: ${COUNT.JM}).`, 'warn');
-  }
-  computeAspects();
-}
-function kenyszerOldas(t) {
-  const r = routeToTarget(t);
-  if (!r) { msg(`Kényszeroldás: a(z) ${t} célponthoz nincs beállított vágányút.`, 'info'); return; }
-  if (r.forceAt) return;
-  COUNT.KO++; r.sigReq = false;
-  const q = storedTo(t); if (q) removeStored(q);
-  if (r.def.shunt) {
-    r.forceAt = now + 0.01;
-    msg(`Tolatóvágányút kényszeroldása: ${r.def.name} (számláló: ${COUNT.KO}).`, 'warn');
-    if (!r.def.secs.some(x => SEC[x].occ)) cancelRoute(r, true);
-  } else {
-    r.forceAt = now + KO_DELAY;
-    msg(`Kényszeroldás: ${r.def.name} – a jelző Megállj!, a vágányút 3 perc múlva oldódik (számláló: ${COUNT.KO}).`, 'warn');
-  }
-  computeAspects();
-}
 function mapCancel(id) { selStart = null; }
-function celEdge(e) {
-  const r = active.find(x => x.id === SEC[e.sec].lock);
-  if (!r || r.celAt == null || r.def.shunt || !r.def.track || !SIGS[r.def.end] || r.def.secs[r.def.secs.length - 1] !== e.sec) return false;
-  const n = SIGS[r.def.end].node;
-  return e.a === n || e.b === n;
-}
 function celFree(r, tr) {
   if (r.def.shunt || !r.def.track || SIGS[r.def.start].kind !== 'entry') return true;
   if ((tr.passedSigs || []).includes(r.def.end)) return true;
   return r.celAt != null && now - r.celAt >= 120;
 }
-function blinkRoute(match) {
-  return STORED.some(q => match(q.def)) || active.some(r => !r.train && !switchesReady(r) && match(r.def));
-}
-const D70_OPS = { JM: id => jelzoM(id), HJ: id => hivo(id), TT: t => tarolasTorles(t), VI: t => visszavonas(t), KO: t => kenyszerOldas(t) };
 function hivo(id, which) {
   if (!SIGS[id] || (!START_SIGS.has(id) && SIGS[id].kind !== 'exit')) return;
   const kind = SIGS[id].kind;
@@ -2397,7 +2302,8 @@ function exitWaitsForPermission(r) {
   if (SIGS[r.def.start].kind !== 'exit' || (tutor.on && !tutor.phone)) return null;
   const sid = r.def.start;
   return trains.find(t => throughAwaiting(t) && t.departurePermission !== true &&
-    (t.dir > 0 ? 'V' : 'K') + (t.actualTrack ?? t.track) === sid) || null;
+    (t.dir > 0 ? 'V' : 'K') + (t.actualTrack ?? t.track) === sid &&
+    (t.actualTrack != null || !trains.some(o => o !== t && (o.state === 'run' || o.parked) && o.actualTrack != null && String(o.actualTrack) === String(t.track)))) || null;
 }
 function dispatchReady(tr) {
   return tr.awaitDispatch && tr.dispatchAt == null && stationStop(tr) && !tr.dwell;
@@ -2765,14 +2671,6 @@ function makeTex(size, base, specks, scratches) {
 const TEX = {
   panel: makeTex(256, '#5f7a4b', [['#577244', 500, 3], ['#688454', 400, 3], ['#4c653c', 120, 5], ['#7b8f62', 40, 8]], 70),
 };
-const PAT = {};
-function pat(c, name, cm) {
-  const key = name + (c === ctx ? 'm' : 'p');
-  const p = PAT[key] || (PAT[key] = c.createPattern(TEX[name], 'repeat'));
-  const [ox, oy] = W2S(cm, 0, 0);
-  if (p.setTransform) p.setTransform(new DOMMatrix().translate(ox, oy).scale(Math.max(0.6, cm.z)));
-  return p;
-}
 function pointAt(E, m) {
   const d = clamp(m / E.len, 0, 1) * E.plen;
   for (let i = 1; i < E.pts.length; i++) {
@@ -2816,18 +2714,6 @@ function destTargets() {
   if (selStart) for (const r of ROUTES) if (r.start === selStart) r.dest.forEach(d => set.add(d));
   return set;
 }
-function occupiedSectionEdges() {
-  const lit = new Set(), queue = [];
-  for (const e of EDGES) if (e.occ) { lit.add(e.id); queue.push(e); }
-  while (queue.length) {
-    const E = queue.pop();
-    for (const dir of [1, -1]) {
-      const n = nextEdge(E, dir);
-      if (n.edge && n.edge.sec === E.sec && !lit.has(n.edge.id)) { lit.add(n.edge.id); queue.push(n.edge); }
-    }
-  }
-  return lit;
-}
 function inactiveEdges() {
   const trimFor = {};
   for (const id in SW) {
@@ -2837,7 +2723,6 @@ function inactiveEdges() {
   return trimFor;
 }
 let pultGlow = 1;
-const pultDark = () => document.documentElement.dataset.theme === 'dark';
 function lampDot(c, x, y, r, col) {
   c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2);
   if (col) { c.shadowColor = col; c.shadowBlur = r * 0.7 * pultGlow; c.fillStyle = col; } else { c.shadowBlur = 0; c.fillStyle = '#1b1812'; }
@@ -3086,7 +2971,6 @@ function drawExitSignal(c, cm, id, nx, ny, kind, aspect, scale, side, text, type
 const hitCache = new Map();
 const modelTop = -940, modelBottom = 1370;
 const modelTileCache = new Map();
-const modelM0 = [];
 function modelRandom(seed) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -3335,27 +3219,6 @@ function modelTruck(c, x, y, angle, trailer, cab, len) {
   modelRect(c, -w * .36, -len / 2 + .9, w * .72, 1.3, '#263e46');
   c.restore();
 }
-function drawM0Traffic(c) {
-  const seg = []; let total = 0;
-  for (let i = 1; i < modelM0.length; i++) {
-    const [x0, y0] = modelM0[i - 1], [x1, y1] = modelM0[i], d = Math.hypot(x1 - x0, y1 - y0);
-    seg.push([x0, y0, x1, y1, d, total]); total += d;
-  }
-  for (const lane of M0_TRAFFIC) {
-    const down = lane.side < 0;
-    for (const v of lane.list) {
-      const along = (((v.pos + now * lane.v) % lane.loop) + lane.loop) % lane.loop - 40;
-      if (along < -20 || along > total + 20) continue;
-      const m = down ? along : total - along;
-      const g = seg.find(g => m <= g[5] + g[4]) || seg[seg.length - 1];
-      const t = (m - g[5]) / g[4];
-      const x = g[0] + (g[2] - g[0]) * t + lane.off, y = g[1] + (g[3] - g[1]) * t;
-      const angle = Math.atan2(g[3] - g[1], g[2] - g[0]) - Math.PI / 2 + (down ? Math.PI : 0);
-      if (v.truck) modelTruck(c, x, y, angle, v.col, v.cab, v.len);
-      else modelCar(c, x, y, angle, v.col, 4.8, v.len);
-    }
-  }
-}
 const ROAD_W = [7, 9, 15];
 const RAIL_BOX = EDGES.map(e => {
   const xs = e.pts.map(p => p[0]), ys = e.pts.map(p => p[1]);
@@ -3446,7 +3309,6 @@ const HALLS = [
   [5106, 104, 222, 62, '#c6c8c2'], [5150, 50, 70, 24, '#b5b1a5'], [5650, 60, 40, 22, '#9fa3a0'],
 ];
 const SOLAR = [];
-const PITCH = null;
 const BLOCKS = [
   ...FIELDS.map(f => f[1]), ...LANDUSE.map(f => f[1]),
 ];
@@ -3613,7 +3475,6 @@ function modelField(c, color, pts, angle, line, tile) {
   c.lineWidth = .9; c.strokeStyle = line + '7a'; c.beginPath();
   for (let d = -R; d < R; d += 4.2) { c.moveTo(cx + ca * -R - sa * d, cy + sa * -R + ca * d); c.lineTo(cx + ca * R - sa * d, cy + sa * R + ca * d); }
   c.stroke();
-  // Paired wheel tracks, with rounded headland turns at the field edge.
   c.save(); c.translate(cx,cy); c.rotate(angle);
   for(let offset=-R;offset<R;offset+=74) {
     const turn=(r-l)*.31 + 9*Math.sin(offset*.021);
@@ -3649,34 +3510,6 @@ function modelSolar(c, x, y, w, h) {
   for (let yy = y + 3.2; yy < y + h; yy += 3.6) modelRect(c, x, yy, w, .5, '#62789a');
   for (let xx = x + 5; xx < x + w; xx += 5.4) modelRect(c, xx, y, .4, h, '#22304088');
 }
-function modelGravelYard(c) {
-  const piles = ['#cbbd98', '#9d978b', '#d8c9a4', '#8a857a', '#c3b28c', '#a59d8d'];
-  for (let i = 0; i < 6; i++) {
-    const x = 2226 + i * 52;
-    modelRect(c, x + 8, -306, 40, 128, '#a8a190');
-    for (let k = 0; k < 3; k++) {
-      const py = -282 + k * 40, r = 17 + (i * 7 + k * 5) % 6;
-      const g = c.createRadialGradient(x + 24, py - 4, 2, x + 28, py, r + 6);
-      g.addColorStop(0, shadeHex(piles[(i + k) % 6], 1.12)); g.addColorStop(.7, piles[(i + k) % 6]); g.addColorStop(1, shadeHex(piles[(i + k) % 6], .82));
-      modelOval(c, x + 30, py + 4, r, r * .8, '#2e2a2440');
-      modelOval(c, x + 28, py, r, r * .8, g);
-    }
-    modelRect(c, x + 3, -306, 5, 132, '#6b6a63');
-    modelRect(c, x + 3, -306, 5, 1.6, '#d6d3c8');
-    modelRect(c, x + 8, -306, 1.4, 132, '#3d3c3780');
-  }
-  modelRect(c, 2541, -306, 5, 132, '#6b6a63');
-  for (const [x, y, r, col] of [[2610, -280, 30, '#5a564f'], [2604, -200, 26, '#9b6e52'], [2470, -130, 22, '#d2c5a1'], [2290, -120, 16, '#8e897f'], [2640, -120, 18, '#c1b593']]) {
-    modelOval(c, x + 5, y + 5, r, r * .75, '#2e2a2440');
-    const g = c.createRadialGradient(x - r * .3, y - r * .3, 2, x, y, r);
-    g.addColorStop(0, shadeHex(col, 1.18)); g.addColorStop(1, shadeHex(col, .85));
-    modelOval(c, x, y, r, r * .75, g);
-  }
-  strokePoly(c, [[2180, -96], [2420, -92], [2600, -72], [2690, -60]], '#a49d8c', 10, null, 'round');
-  modelRect(c, 2210, -64, 480, 18, '#c7c1b0');
-  for (let x = 2220; x < 2680; x += 24) modelRect(c, x, -64, .7, 18, '#8f8a7e');
-  modelRect(c, 2360, -90, 10, 8, '#c9cbc3'); modelRect(c, 2400, -90, 10, 8, '#c9cbc3');
-}
 function modelWarehouse(c) {
   const [x, y, w, h] = [5600, -372, 620, 226];
   modelHall(c, x, y, w, h, '#d4d5cf');
@@ -3691,19 +3524,6 @@ function modelWarehouse(c) {
     c.strokeStyle = '#6c706c'; c.lineWidth = .7; c.beginPath(); c.arc(sx, sy, 12, 0, 7); c.stroke();
   }
   for (let i = 0; i < 6; i++) modelTruck(c, x + 36 + i * 88, y + h + 22, Math.PI, ['#d8d4c4', '#b9c2c4', '#e9e6da'][i % 3], ['#b33a2a', '#2f5f8f', '#e4e0d2'][i % 3], 30);
-}
-function modelPitch(c) {
-  const [x, y, w, h] = PITCH;
-  modelRect(c, x - 6, y - 6, w + 12, h + 12, '#7c9466');
-  for (let i = 0; i < w; i += 18) modelRect(c, x + i, y, Math.min(9, w - i), h, '#6f9a57');
-  for (let i = 9; i < w; i += 18) modelRect(c, x + i, y, Math.min(9, w - i), h, '#78a35f');
-  c.strokeStyle = '#eef0e4'; c.lineWidth = 1; c.strokeRect(x + 4, y + 4, w - 8, h - 8);
-  strokePoly(c, [[x + w / 2, y + 4], [x + w / 2, y + h - 4]], '#eef0e4', 1);
-  c.beginPath(); c.arc(x + w / 2, y + h / 2, 18, 0, 7); c.stroke();
-  c.strokeRect(x + 4, y + h / 2 - 32, 32, 64); c.strokeRect(x + w - 36, y + h / 2 - 32, 32, 64);
-  modelRect(c, x + w + 14, y + 90, 60, 50, '#5c8f5a');
-  c.strokeStyle = '#eef0e4'; c.strokeRect(x + w + 17, y + 93, 54, 44);
-  modelRect(c, x + 30, y - 18, 160, 7, '#8b8f88');
 }
 function modelLevelCrossing(c, { a, b, w, ty: tys = [0, 16] }) {
   const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), ux = dx / len, uy = dy / len, nx = -uy, ny = ux;
@@ -3745,7 +3565,6 @@ function kiteDepot(c) {
 }
 function modelSites(c) {
   kiteDepot(c);
-  // Service loop, loading apron and timber stacks.
   const loop=[[4901,193],[4930,160],[4980,111],[5012,75],[5050,54],[5150,45],[5440,49],[5450,125],[5426,162],[5300,176],[5080,174],[4990,152]];
   strokePoly(c,loop,'#7c766b',12,null,'round');
   strokePoly(c,loop,'#afa89a',9,null,'round');
@@ -3760,14 +3579,12 @@ function modelSites(c) {
     modelRect(c,x,y,11,5,'#928f81'); modelRect(c,x-1,y-1,11,5,'#d3d0c0');
   }
   const logs = modelRandom(5501);
-  // Raised loading apron, coping stones and the two station access paths.
   strokePoly(c,[[4784,38],[4873,38],[4906,49]],'#d5c8ac',4);
   strokePoly(c,[[4838,72],[4870,93],[4890,134],[4910,179],[4921,199]],'#c0b59b',5.8,null,'round');
   for(let x=4950;x<5340;x+=12) {
     modelRect(c,x,34.8,11.4,1.5,'#c9bda4');
     modelRect(c,x,36.3,11.4,1,'#615d51');
   }
-  // Timber handler viewed from above, beside the stacks.
   c.save(); c.translate(5165,59); c.rotate(-.43);
   modelRect(c,-4,-7,8,15,'#343732');modelRect(c,-3,-5,6,9,'#a38544');
   modelRect(c,-2,-5,3,3,'#53666a');strokePoly(c,[[1,0],[7,-9],[12,-12]],'#4e5451',1.8);
@@ -3798,16 +3615,6 @@ function modelSites(c) {
   modelRect(c, 4232, 38, 18, 2, '#cfc8b0');
   modelRect(c, 6289, -42, 18, 2, '#cfc8b0');
   modelRect(c, 4780, 34, 100, 5, '#d0c8ae');
-}
-function modelStationGrounds(c) {
-  for (let x = 3720; x < 4060; x += 6.4) { modelRect(c, x, 49, .5, 12, '#a99d7d'); modelRect(c, x, 70, .5, 12, '#a99d7d'); }
-  modelRect(c, 3700, 64, 370, 3, '#b8ac8b');
-  for (let x = 4000; x < 4176; x += 6.4) { modelRect(c, x, -82, .5, 14, '#c9ccc4'); modelRect(c, x, -58, .5, 14, '#c9ccc4'); }
-  for (let x = 5380; x < 5460; x += 6.4) modelRect(c, x, -72, .5, 14, '#c9ccc4');
-  modelRect(c, 4100, 44, 260, 4, '#d6cfb8');
-  for (let x = 4110; x < 4350; x += 24) modelRect(c, x, 44.5, 10, 3, '#bfb69b');
-  modelRect(c, 4120, 88, 22, 6, '#5d6a6c'); modelRect(c, 4120, 88, 22, 1.4, '#9aa6a7');
-  modelRect(c, 3600, 46, 60, 12, '#b9b19a');
 }
 function paintModelTile(c, start, end, y0, y1) {
   const light = c.createLinearGradient(0, modelTop, 0, modelBottom);
@@ -3888,7 +3695,6 @@ function drawModelTerrain(c, cm) {
   c.restore();
   drawTiles(c, cm, modelTileCache, 'm', paintModelTile);
 }
-// Render road markings from the same centreline as the asphalt.
 function drawRoadMargins(c, pts) {
   for (const side of [-1,1]) {
     const edge=pts.map(([x,y],i) => {
@@ -4370,12 +4176,10 @@ function drawTrainLabel(c, cm, tr, k, hits) {
 let armed = null, armedAt = 0, pStart = null, pStartAt = 0, showStems = false;
 var akf = { sel: null, menu: null, events: [], fn: [] };
 var TGT = {};
-const TARGETS = {};
 function akfRouteProblem() { return null; }
 function akfLog() {}
 function akfFromMsg() {}
 function akfQuick(el) { if (el && el.type === 'sh') pultClick(el); }
-function akfForce() {}
 function akfPress(k) {
   const id = String(k).replace(/^sh:/, '').split('|')[0], a = id.split(':');
   if (a[0] === 'O' && a[2] === 'key') return shDo('O', `${a[1]}:${a[3]}`);
@@ -4390,7 +4194,6 @@ const SIDES = {
   E: { id: 'E', name: 'Bácsbokod-Bácsborsód', toward: 'Bácsbokod-Bácsborsód felé', from: 'Bácsbokod-Bácsborsód felől', post: 'I. sz. őrhely', postShort: 'I.', end: 'Bácsbokod felőli vég', entry: 'B', dist: 'BEj', exitPre: 'V', exits: ['V1', 'V2', 'V3'], sw: ['1', '2'], local: ['8'], line: 'BB', secs: ['E1', 'E2', 'E8', 'E8R'], lever1: 'B1', lever2: 'B2', ks: false, man: 'Varga' },
 };
 const sideOfSig = id => id === 'A' || id[0] === 'K' ? 'W' : 'E';
-const sideOfLine = line => LINES[line].side;
 function shRouteDef(side, track, dir) {
   const S = SIDES[side];
   return dir === 'be' ? ROUTE[`${S.entry}-${side === 'W' ? 'V' : 'K'}${track}`] : ROUTE[`${S.exitPre}${track}-${S.line}`];
@@ -4611,11 +4414,11 @@ function keyComplete(dev, key) {
     if (k === 'jelzoKi') { g.bk.jelzoKi = 'F'; p.bk.jelzoKi = 'F'; p.used.ki = false; shSay(`Kijárati jelzőblokk feloldva: a(z) ${SIDES[side].post} kezelheti a kijárati jelzőt.`, 'ok'); }
     if (k === 'vagany') { p.bk.vagany = 'Z'; g.bk.vagany = 'Z'; g.afterRelease = true; shSay(`Vágányút feloldva (${SIDES[side].end}). A váltókezelő visszafordíthatja a vágányúti kallantyút.`, 'ok'); }
     if (k === 'kenyBe' || k === 'kenyKi') {
-      const typ = k === 'kenyBe' ? 'be' : 'ki';
+      const typ = k === 'kenyBe' ? 'be' : 'ki', indokolt = !!p.foFault[typ];
       p.bk[typ === 'be' ? 'feloldoBe' : 'feloldoKi'] = 'F'; p.foFault[typ] = false;
       COUNT.KO++;
+      if (indokolt) scoreSeen.KO++;
       shSay(`Kényszeroldás: ${SIDES[side].post}, ${typ === 'be' ? 'bejárati' : 'kijárati'} feloldóblokk. Az esetet a fejrovatos előjegyzési naplóba be kell vezetni.`, 'warn');
-      addScore(-2, 'Kényszeroldás (ólomzár levétele) – csak indokolt esetben');
     }
     return;
   }
@@ -5807,7 +5610,7 @@ $('#btnGuide').onclick = () => isPaged() ? setPage('guide') : selectDeskTab('gui
 $('#btnTutor').onclick = () => isPaged() ? setPage('tutor') : selectDeskTab('tutor', true);
 $('#btnPult').onclick = () => isPaged() ? setPage('pult') : setDeskOpen('pult');
 function closeHelp() {
-  winClose($('#helpModal'));
+  if (typeof winClose === 'function') winClose($('#helpModal')); else $('#helpModal').classList.remove('open');
   $('#btnHelp').focus();
 }
 $('#btnHelp').onclick = () => { winOpen($('#helpModal')); $('#btnStart').focus(); };
@@ -6519,40 +6322,7 @@ const towardName = t => t.to ? LINES[t.to].name : 'Mátéházapuszta';
 const trainName = t => `${t.cat} ${t.no}`;
 const onTrack = k => (k === '1' || k === '5' ? 'az ' : 'a ') + ROMAN[k] + ' vágány';
 const esc = s => String(s).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
-function routeSteps(def) {
-  const target = def.line ? `a ${lineLabel(def.line)} vonat vágányúti célpontján (rombusz)` : `a(z) <b>${def.end}</b> jelzőn`;
-  const where = def.line ? `a nyílt vonalra (${LINES[def.line].name} felé)` : `a(z) ${ROMAN[def.track]} vágányra`;
-  return [
-    `AKF: a(z) <b>${def.start}</b> jelző menüjéből <b>Start</b>, majd 15 másodpercen belül ${target} <b>Cél</b>. A váltók átállnak és lezáródnak, a jelző magától szabadra vált.`,
-    `Vagy a térképen: kattints a(z) <b>${def.start}</b> jelzőre, majd ${where}.`,
-  ];
-}
-function guideRouteItem(t, def, title, why, urgent) {
-  return { level: 'action', urgent, t, title, why, steps: routeSteps(def), plan: { kind: 'route', def },
-    act: { label: 'Végrehajtom', run: () => setRoute(def, true) } };
-}
-function guideSignalItem(t, r, urgent) {
-  const tgt = r.def.line ? 'c' + r.def.line : r.def.end;
-  return { level: 'action', urgent, t, title: `A(z) ${r.def.start} jelző Megállj!-ra kapcsolva`,
-    why: `A(z) „${r.def.name}” vágányút lezárva, de a jelzőt Jelző Megállj!-ra kapcsoltad. Újra szabadra csak a vágányút feloldása és újbóli beállítása után állhat.`,
-    steps: [`AKF: a vágányút célelemén (${r.def.line ? 'rombusz a vonal felé' : r.def.end}) <b>Kényszeroldás</b> (KKN).`, 'Utána állítsd be újra a vágányutat.'],
-    plan: { kind: 'signal', id: r.def.start, target: tgt }, act: { label: 'Végrehajtom', run: () => akfForce(tgt) } };
-}
-function noteWhy(t) {
-  if (t.terminus) return ' Itt végállomás: a szerelvény a vágányon marad, később innen indul vissza.';
-  if (t.kind === 'G') return ' Tehervonat: a menetrendi táblázatban nem szerepel, a szabad menetvonalon közlekedik.';
-  if (t.arr === t.dep && t.note === 'áthalad') return ' Menetrend szerint áthalad.';
-  return '';
-}
 function stoppedAt(t) { return t.state === 'run' && t.v < 0.3 && t.by && t.by.t === 'sig' ? t.by.id : null; }
-function entryChain(t) {
-  const L = LINES[t.from];
-  return L.inter ? [L.entry, L.inter] : [L.entry];
-}
-function trackRoutes(sig, t) {
-  const pre = t.dir > 0 ? 'V' : 'K';
-  return [t.track, ...t.options.filter(k => k !== t.track)].map(k => ROUTE[`${sig}-${pre}${k}`]).filter(Boolean);
-}
 function shItem(side, st) {
   const S = SIDES[side], p = POST[side], t = st.d && st.d.t;
   const byPost = st.who === side && p.auto && !autoMode;
@@ -7404,10 +7174,6 @@ function selectDeskTab(tab, toggle) {
 }
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => selectDeskTab(b.dataset.tab);
 let autoMode = false, autoAcc = 0, autoPhoneAcc = 0;
-// ===== Tanár szájbarágó mód (🎓) =====
-// Automata módban minden gépi lépéshez rövid magyarázatot ad: mit nyom meg, mit csinál a berendezés, és miért most.
-// Más szálak horgonya: ha van látható #autoCursor elem (automata egérkurzor), a buborék mellé ugrik;
-// vagy window.teachAnchor = { x, y } (képernyő-koordináta) is megadható.
 const TEACH_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 1.5 9 12 14l10.5-5z" fill="currentColor"/><path d="M6 11.6v3.9c0 1.7 2.7 3.1 6 3.1s6-1.4 6-3.1v-3.9L12 14.6z" fill="currentColor" opacity=".72"/><path d="M20.6 9.4v5.6" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M19.4 15.2h2.4l.5 3h-3.4z" fill="#d9a520"/></svg>';
 const TEACH = (() => {
   let on = false, hold = false;
@@ -7462,7 +7228,6 @@ function teachClear() {
   teachResume();
 }
 function teachActive() { return TEACH.on && autoMode; }
-// card: { tag, title, steps:[html], does, why, rule, key, minor }
 function teach(card) {
   if (!teachActive() || !card || !card.title) return;
   const key = card.key || card.title, t = performance.now();
@@ -7565,18 +7330,6 @@ function teachResume() {
   TEACH.pausedFrom = 0;
   if (s && speed === 0) setSpeed(s);
 }
-const teachSteps = steps => (steps || []).filter(s => !/^Vagy a térképen/.test(s));
-function teachItem(it) {
-  if (!teachActive() || !it) return;
-  const k = it.plan && it.plan.kind;
-  teach({
-    tag: k === 'route' ? (it.plan.def && it.plan.def.shunt ? 'Tolatóvágányút' : 'Vágányút') : k === 'signal' ? 'Jelző' : 'Teendő',
-    title: String(it.title || '').replace(/^Sürgős: /, ''),
-    steps: teachSteps(it.steps), why: it.why,
-    rule: k === 'route' ? TEACH_RULE.route : '',
-    key: `${k}:${it.title}`,
-  });
-}
 function teachShuntCancel(r) {
   if (!teachActive() || !r) return;
   teach({ tag: 'Tolatóvágányút', title: `Tolatóvágányút feloldása: ${r.def.name || r.def.start}`,
@@ -7627,8 +7380,6 @@ function teachPhone(line, call, pick) {
   else { does = 'Telefonon közli vagy nyugtázza a vonatközlekedési adatot.'; minor = true; }
   teach({ tag: `Telefon · ${L.name || line}`, title, steps: [`A forgalmi telefonba mondja: ${said}`], does, why, rule: call.stage === 'greet' ? TEACH_RULE.phone : '', key: `ph:${line}:${call.type}:${call.stage}:${no}`, minor });
 }
-// ===== /Tanár mód =====
-// Tanár mód – Siemens & Halske lépések (forgalmi iroda rendelkező készüléke + őrhelyek)
 function teachSh(side, st) {
   if (!teachActive() || !st || !st.run) return;
   const S = SIDES[side] || {}, parts = String(st.hit || '').split(':'), office = parts[0] === 'O';
@@ -7890,6 +7641,15 @@ function recordSnap() {
   snaps = snaps.filter((s, i) => i === 0 || Math.abs(s.now - now) >= SNAP_EVERY * 0.5);
   let i = snaps.length; while (i > 0 && snaps[i - 1].now > now) i--;
   snaps.splice(i, 0, snapshot());
+  thinSnaps();
+}
+function thinSnaps() {
+  const out = []; let kept = -1e9;
+  snaps.forEach((s, i) => {
+    const age = now - s.now, gap = age <= 600 ? 0 : age <= 7200 ? 60 : 300;
+    if (i === 0 || i === snaps.length - 1 || s.now - kept >= gap - 1e-6) { out.push(s); kept = s.now; }
+  });
+  snaps = out;
 }
 let seekKey = null;
 function stateKey() {

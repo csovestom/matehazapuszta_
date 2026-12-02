@@ -1,4 +1,4 @@
-const CACHE = 'matehazapuszta-v20';
+const CACHE = 'matehazapuszta-v21';
 const FILES = [
   './',
   'index.html',
@@ -31,8 +31,10 @@ self.addEventListener('fetch', e => {
     e.respondWith(
       fetch(req, { cache: 'no-cache' })
         .then(res => {
-          const copy = res.clone();
-          caches.open(CACHE).then(c => c.put('index.html', copy));
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then(c => c.put('index.html', copy));
+          }
           return res;
         })
         .catch(() => caches.match('index.html', { ignoreSearch: true }))
