@@ -4619,73 +4619,73 @@ function shField(c, x, y, w, h, label, col, key) {
   shText(c, label, 0, 0, 9.5, SHC.ink, 'left', 800); c.restore();
 }
 function blkCol(v, half) { return half ? 'H' : v === 'F' ? 'F' : v; }
-const LEV3D = { cy: 330, R: 40, L: 52, k: .36, th: 7, down: Math.PI * .8 };
+const LEV3D = { cy: 306, R: 38, L: 46, H: 15, th: 8, D: 400, ey: 250, up: .22, down: Math.PI - .38 };
 function shEase(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
 function shLevColor(kind) { return kind === 'sw' ? [30, 32, 33] : kind === 'dist' ? [214, 172, 30] : [178, 36, 40]; }
 function shLevPaint(rgb, k, a = 1) { return `rgba(${rgb.map(v => Math.round(Math.max(0, Math.min(255, v * k + (k > 1 ? (k - 1) * 70 : 0))))).join(',')},${a})`; }
-function shLeverAngle(key, rev) { const p = shAnim('lev:' + key, rev ? 1 : 0, shDt, .42); return LEV3D.down * shEase(p); }
-function shLever(c, x, kind, rev, label, key) {
-  const { cy, R, L, k, th } = LEV3D, col = shLevColor(kind);
+function shLeverAngle(key, rev) { const p = shAnim('lev:' + key, rev ? 1 : 0, shDt, .42); return LEV3D.up + (LEV3D.down - LEV3D.up) * shEase(p); }
+function shLever(c, x, kind, rev, label, key, cx = PW / 2) {
+  const { cy, R, L, H: HL, th, D, ey } = LEV3D, col = shLevColor(kind);
   const a = shLeverAngle(key, rev);
-  const Q = (ang, r, dx = 0) => { const z = r * Math.sin(ang), sc = 240 / (240 - z * .55); return [x + dx + z * k * .55 * sc, cy - r * Math.cos(ang) * sc, sc]; };
-  c.fillStyle = '#18332b'; c.fillRect(x - 4, cy + R - 6, 8, 412 - (cy + R - 6));
-  c.fillStyle = '#0d1f1a'; c.fillRect(x - 9, 408, 18, 6);
-  shShade(c, 6, 6, 10, .55);
-  c.beginPath(); c.ellipse(x - th, cy, R * k, R, 0, 0, 7); c.fillStyle = '#121414'; c.fill();
-  shNoShade(c);
-  c.fillStyle = shLevPaint(col, .5); c.fillRect(x - th, cy - R, th, R * 2);
-  c.beginPath(); c.ellipse(x - th, cy, R * k, R, 0, Math.PI / 2, Math.PI * 1.5, true); c.lineTo(x, cy - R); c.ellipse(x, cy, R * k, R, 0, -Math.PI / 2, Math.PI / 2, false); c.closePath();
-  const band = c.createLinearGradient(x - th - R * k, 0, x + R * k, 0); band.addColorStop(0, shLevPaint(col, .35)); band.addColorStop(1, shLevPaint(col, .8));
-  c.fillStyle = band; c.fill();
-  for (let i = 0; i < 40; i++) {
-    const ang = i / 40 * Math.PI * 2 + a, s = Math.sin(ang);
-    if (s < -.05) continue;
-    const [px, py] = Q(ang, R, -th / 2);
-    const lit = .5 + .5 * Math.max(0, s);
-    c.beginPath(); c.ellipse(px, py, i % 2 ? 1.6 : 3.4, i % 2 ? 2.4 : 3.2, 0, 0, 7);
-    c.fillStyle = `rgb(${Math.round(150 * lit)},${Math.round(140 * lit)},${Math.round(125 * lit)})`; c.fill();
-    if (i % 2 === 0) { c.beginPath(); c.ellipse(px, py, 1.8, 1.6, 0, 0, 7); c.fillStyle = '#101010'; c.fill(); }
+  const side = x <= cx ? 1 : -1;
+  const pr = (X, Y, Z) => { const s = D / (D - Z); return [cx + (X - cx) * s, ey + (Y - ey) * s, s]; };
+  const rimPt = (X, ang, r) => pr(X, cy - r * Math.cos(ang), r * Math.sin(ang));
+  const poly = (X, r, a0 = 0, a1 = Math.PI * 2, n = 48) => { c.beginPath(); for (let i = 0; i <= n; i++) { const p = rimPt(X, a0 + (a1 - a0) * i / n, r); i ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1]); } };
+  const Xf = x + side * th / 2, Xb = x - side * th / 2, Xa = x + side * (th / 2 + 2.5);
+  const foot = pr(x, cy + R - 4, 0);
+  c.fillStyle = '#18332b'; c.fillRect(foot[0] - 4, foot[1], 8, 412 - foot[1]);
+  c.fillStyle = '#0d1f1a'; c.fillRect(foot[0] - 9, 408, 18, 6);
+  shShade(c, 5, 6, 10, .55); poly(Xb, R); c.fillStyle = shLevPaint(col, .4); c.fill(); shNoShade(c);
+  for (let i = 0; i < 48; i++) {
+    const a0 = i / 48 * Math.PI * 2, a1 = (i + 1) / 48 * Math.PI * 2;
+    const p0 = rimPt(Xf, a0, R), p1 = rimPt(Xf, a1, R), q1 = rimPt(Xb, a1, R), q0 = rimPt(Xb, a0, R);
+    const lit = .45 + .4 * Math.max(0, Math.sin((a0 + a1) / 2)) + .2 * Math.max(0, Math.cos((a0 + a1) / 2));
+    c.beginPath(); c.moveTo(p0[0], p0[1]); c.lineTo(p1[0], p1[1]); c.lineTo(q1[0], q1[1]); c.lineTo(q0[0], q0[1]); c.closePath();
+    c.fillStyle = shLevPaint(col, lit * .8); c.fill();
   }
-  const face = c.createRadialGradient(x - R * k * .4, cy - R * .4, 2, x, cy, R * 1.05);
+  for (let i = 0; i < 44; i++) {
+    const ang = i / 44 * Math.PI * 2 + a; if (Math.sin(ang) < -.25) continue;
+    const p = rimPt(x, ang, R + .5), lit = .55 + .45 * Math.max(0, Math.sin(ang));
+    c.beginPath(); c.ellipse(p[0], p[1], (i % 2 ? 1.5 : 3.6) * p[2], (i % 2 ? 2.2 : 3) * p[2], 0, 0, 7);
+    c.fillStyle = `rgb(${Math.round(150 * lit)},${Math.round(140 * lit)},${Math.round(124 * lit)})`; c.fill();
+    if (i % 2 === 0) { c.beginPath(); c.ellipse(p[0], p[1], 1.9 * p[2], 1.5 * p[2], 0, 0, 7); c.fillStyle = '#0e0e0e'; c.fill(); }
+  }
+  poly(Xf, R); const cc = pr(Xf, cy, 0);
+  const face = c.createRadialGradient(cc[0] - 6, cc[1] - R * .4, 2, cc[0], cc[1], R * 1.1);
   face.addColorStop(0, shLevPaint(col, 1.35)); face.addColorStop(.7, shLevPaint(col, 1)); face.addColorStop(1, shLevPaint(col, .6));
-  c.beginPath(); c.ellipse(x, cy, R * k, R, 0, 0, 7); c.fillStyle = face; c.fill(); c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = .9; c.stroke();
-  c.beginPath(); c.ellipse(x, cy, R * k * .74, R * .74, 0, 0, 7); c.fillStyle = kind === 'sw' ? '#262a2a' : '#1b1d1d'; c.fill();
-  const cut = c.createRadialGradient(x, cy, R * .2, x, cy, R * .74); cut.addColorStop(0, 'rgba(255,255,255,.06)'); cut.addColorStop(1, 'rgba(0,0,0,.4)');
-  c.fillStyle = cut; c.fill();
-  c.save(); c.beginPath(); c.ellipse(x, cy, R * k * .74, R * .74, 0, 0, 7); c.clip();
-  c.fillStyle = shLevPaint(col, .9);
-  c.beginPath(); c.moveTo(...Q(a + Math.PI * .75, 0));
-  for (let t = .75; t <= 1.25; t += .05) c.lineTo(...Q(a + Math.PI * t, R * .74));
-  c.closePath(); c.fill();
+  c.fillStyle = face; c.fill(); c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = .9; c.stroke();
+  poly(Xf, R * .74); c.fillStyle = kind === 'sw' ? '#262a2a' : '#1b1d1d'; c.fill();
+  c.save(); poly(Xf, R * .74); c.clip();
+  c.beginPath(); const h = pr(Xf, cy, 0); c.moveTo(h[0], h[1]);
+  for (let t = .75; t <= 1.2501; t += .05) { const p = rimPt(Xf, a + Math.PI * t, R * .74); c.lineTo(p[0], p[1]); }
+  c.closePath(); c.fillStyle = shLevPaint(col, .9); c.fill();
+  const sh = c.createLinearGradient(0, cy - R, 0, cy + R); sh.addColorStop(0, 'rgba(255,255,255,.08)'); sh.addColorStop(1, 'rgba(0,0,0,.35)');
+  c.fillStyle = sh; c.fillRect(cc[0] - R, cy - R - 10, R * 2, R * 2 + 20);
   c.restore();
-  for (const off of [.5, 1.5]) { const [bx, by] = Q(a + Math.PI * off, R * .5); c.beginPath(); c.ellipse(bx, by, 2.4 * k + .8, 2.4, 0, 0, 7); c.fillStyle = '#8d9593'; c.fill(); }
-  c.beginPath(); c.ellipse(x, cy, 4.2 * k + 2, 6, 0, 0, 7); c.fillStyle = '#5c6462'; c.fill();
-  c.beginPath(); c.ellipse(x + .5, cy - 1, 2, 3, 0, 0, 7); c.fillStyle = '#c8cecd'; c.fill();
-  const dir = [Math.sin(a) * k, -Math.cos(a)], nx = -dir[1], ny = dir[0];
-  const nl = Math.hypot(nx, ny) || 1, ux = nx / nl, uy = ny / nl;
-  const [r0x, r0y, s0] = Q(a, R * .35, 1), [r1x, r1y, s1] = Q(a, R + L, 1), [hx, hy, s2] = Q(a, R + L + 16, 1);
-  const front = Math.cos(a) > -.2;
-  shShade(c, 4, 5, 6, .5);
+  for (const off of [.5, 1.5]) { const p = rimPt(Xf, a + Math.PI * off, R * .5); c.beginPath(); c.arc(p[0], p[1], 2.3 * p[2], 0, 7); c.fillStyle = '#8d9593'; c.fill(); }
+  c.beginPath(); c.arc(cc[0], cc[1], 5, 0, 7); c.fillStyle = '#5c6462'; c.fill();
+  c.beginPath(); c.arc(cc[0] - .8, cc[1] - 1, 2.4, 0, 7); c.fillStyle = '#c8cecd'; c.fill();
+  const P = r => rimPt(Xa, a, r);
+  const [r0x, r0y, s0] = P(R * .3), [r1x, r1y, s1] = P(R + L), [hx, hy, s2] = P(R + L + HL);
+  const dx = r1x - r0x, dy = r1y - r0y, dl = Math.hypot(dx, dy) || 1, ux = -dy / dl, uy = dx / dl;
   const bar = (ax, ay, bx, by, w0, w1, f) => { c.beginPath(); c.moveTo(ax - ux * w0, ay - uy * w0); c.lineTo(bx - ux * w1, by - uy * w1); c.lineTo(bx + ux * w1, by + uy * w1); c.lineTo(ax + ux * w0, ay + uy * w0); c.closePath(); c.fillStyle = f; c.fill(); };
-  bar(r0x, r0y, r1x, r1y, 4.6 * s0, 3.4 * s1, '#2d3130');
+  const zf = Math.max(0, Math.sin(a));
+  shShade(c, 4 + 8 * zf, 5 + 8 * zf, 6 + 4 * zf, .5);
+  bar(r0x, r0y, r1x, r1y, 4.6 * s0, 3.6 * s1, '#2d3130');
   shNoShade(c);
-  bar(r0x, r0y, r1x, r1y, 1.6 * s0, 1.1 * s1, 'rgba(255,255,255,.16)');
-  const hg = c.createLinearGradient(r1x - ux * 4, r1y - uy * 4, r1x + ux * 4, r1y + uy * 4); hg.addColorStop(0, '#e9eeed'); hg.addColorStop(.5, '#9aa3a1'); hg.addColorStop(1, '#4e5755');
-  shShade(c, 4 + 6 * (s2 - 1) * 4, 5 + 6 * (s2 - 1) * 4, 6, .5); bar(r1x, r1y, hx, hy, 3.8 * s1, 3.6 * s2, hg); shNoShade(c);
-  const [lx0, ly0] = Q(a, R + 6, 1), [lx1, ly1] = Q(a, R + L - 4, 1);
-  c.strokeStyle = '#9aa3a1'; c.lineWidth = 1.4;
-  c.beginPath(); c.moveTo(lx0 + ux * 6, ly0 + uy * 6); c.lineTo(lx1 + ux * 6, ly1 + uy * 6); c.stroke();
-  c.strokeStyle = '#7b8381'; c.lineWidth = 1;
-  const sp0 = Q(a, R + 8, 1), sp1 = Q(a, R + 26, 1);
-  c.beginPath();
-  for (let t = 0; t <= 1.001; t += .0625) { const px = sp0[0] + (sp1[0] - sp0[0]) * t - ux * 6.5, py = sp0[1] + (sp1[1] - sp0[1]) * t - uy * 6.5, w = (Math.round(t * 16) % 2 ? 1.8 : -1.8); c.lineTo(px + ux * w, py + uy * w); }
+  bar(r0x, r0y, r1x, r1y, 1.6 * s0, 1.2 * s1, 'rgba(255,255,255,.16)');
+  const hg = c.createLinearGradient(r1x - ux * 4 * s1, r1y - uy * 4 * s1, r1x + ux * 4 * s1, r1y + uy * 4 * s1); hg.addColorStop(0, '#e9eeed'); hg.addColorStop(.5, '#9aa3a1'); hg.addColorStop(1, '#4e5755');
+  shShade(c, 4 + 8 * zf, 5 + 8 * zf, 6 + 4 * zf, .5); bar(r1x, r1y, hx, hy, 4 * s1, 4 * s2, hg); shNoShade(c);
+  const l0 = P(R + 6), l1 = P(R + L - 4);
+  c.strokeStyle = '#9aa3a1'; c.lineWidth = 1.4 * s1;
+  c.beginPath(); c.moveTo(l0[0] + ux * 6 * l0[2], l0[1] + uy * 6 * l0[2]); c.lineTo(l1[0] + ux * 6 * l1[2], l1[1] + uy * 6 * l1[2]); c.stroke();
+  const sp0 = P(R + 8), sp1 = P(R + 26);
+  c.strokeStyle = '#7b8381'; c.lineWidth = 1; c.beginPath();
+  for (let t = 0; t <= 1.001; t += .0625) { const px = sp0[0] + (sp1[0] - sp0[0]) * t - ux * 6.5 * sp0[2], py = sp0[1] + (sp1[1] - sp0[1]) * t - uy * 6.5 * sp0[2], w = (Math.round(t * 16) % 2 ? 1.8 : -1.8); c.lineTo(px + ux * w, py + uy * w); }
   c.stroke();
-  const [kx, ky] = Q(a, R + L - 2, 1);
-  c.beginPath(); c.moveTo(kx + ux * 6, ky + uy * 6); c.lineTo(kx + ux * 3, ky + uy * 3); c.strokeStyle = '#c9cfcd'; c.lineWidth = 2.2; c.stroke();
-  const [tx, ty] = Q(a, R + 13, 1), tw = Math.max(18, label.length * 6.6 + 6);
-  shShade(c, 1.5, 2, 3, .5); shRR(c, tx - tw / 2, ty - 6.5, tw, 13, 1.5, '#f1efe7', '#3c3f3e', .6); shNoShade(c);
-  shText(c, label, tx, ty + .5, 9.5, SHC.ink, 'center', 800);
-  return front;
+  const tg = P(R + 13), tw = Math.max(18, label.length * 6.6 + 6) * tg[2];
+  shShade(c, 1.5, 2, 3, .5); shRR(c, tg[0] - tw / 2, tg[1] - 6.5 * tg[2], tw, 13 * tg[2], 1.5, '#f1efe7', '#3c3f3e', .6); shNoShade(c);
+  shText(c, label, tg[0], tg[1] + .5, 9.5 * tg[2], SHC.ink, 'center', 800);
 }
 function postLevers(side) {
   const S = SIDES[side];
@@ -4792,8 +4792,8 @@ function drawPostPanel(c, side, hits, T, hl) {
   levers.forEach(([id], i) => { const x = lx(i); c.beginPath(); c.arc(x + 8, 286, 4.2, 0, 7); c.fillStyle = '#1b4c3c'; c.fill(); c.beginPath(); c.arc(x + 7.4, 285.2, 2.6, 0, 7); c.fillStyle = '#5bb08c'; c.fill(); });
   levers.forEach(([id, kind], i) => {
     const x = lx(i), st = leverState(side, id, kind);
-    shLever(c, x, kind === 'sw' ? 'sw' : kind === 'dist' ? 'dist' : 'sig', st.rev, id, side + id);
-    H(`${side}:lev:${id}`, x, 316, 18, 96);
+    shLever(c, x, kind === 'sw' ? 'sw' : kind === 'dist' ? 'dist' : 'sig', st.rev, id, side + id, (lx(0) + lx(levers.length - 1)) / 2);
+    H(`${side}:lev:${id}`, x, 306, 18, 100);
   });
   for (const sx of [20, PW - 20]) { shScrew(c, sx, 248); shScrew(c, sx, 414); }
   const keys = [...S.local, ...(S.ks ? ['KS'] : [])];
