@@ -4627,7 +4627,7 @@ function shLeverAngle(key, rev) { const p = shAnim('lev:' + key, rev ? 1 : 0, sh
 function shLever(c, x, kind, rev, label, key) {
   const { cy, R, L, k, th } = LEV3D, col = shLevColor(kind);
   const a = shLeverAngle(key, rev);
-  const Q = (ang, r, dx = 0) => [x + dx + r * Math.sin(ang) * k, cy - r * Math.cos(ang)];
+  const Q = (ang, r, dx = 0) => { const z = r * Math.sin(ang), sc = 240 / (240 - z * .55); return [x + dx + z * k * .55 * sc, cy - r * Math.cos(ang) * sc, sc]; };
   c.fillStyle = '#18332b'; c.fillRect(x - 4, cy + R - 6, 8, 412 - (cy + R - 6));
   c.fillStyle = '#0d1f1a'; c.fillRect(x - 9, 408, 18, 6);
   shShade(c, 6, 6, 10, .55);
@@ -4663,15 +4663,15 @@ function shLever(c, x, kind, rev, label, key) {
   c.beginPath(); c.ellipse(x + .5, cy - 1, 2, 3, 0, 0, 7); c.fillStyle = '#c8cecd'; c.fill();
   const dir = [Math.sin(a) * k, -Math.cos(a)], nx = -dir[1], ny = dir[0];
   const nl = Math.hypot(nx, ny) || 1, ux = nx / nl, uy = ny / nl;
-  const [r0x, r0y] = Q(a, R * .35, 1), [r1x, r1y] = Q(a, R + L, 1), [hx, hy] = Q(a, R + L + 16, 1);
+  const [r0x, r0y, s0] = Q(a, R * .35, 1), [r1x, r1y, s1] = Q(a, R + L, 1), [hx, hy, s2] = Q(a, R + L + 16, 1);
   const front = Math.cos(a) > -.2;
   shShade(c, 4, 5, 6, .5);
   const bar = (ax, ay, bx, by, w0, w1, f) => { c.beginPath(); c.moveTo(ax - ux * w0, ay - uy * w0); c.lineTo(bx - ux * w1, by - uy * w1); c.lineTo(bx + ux * w1, by + uy * w1); c.lineTo(ax + ux * w0, ay + uy * w0); c.closePath(); c.fillStyle = f; c.fill(); };
-  bar(r0x, r0y, r1x, r1y, 4.6, 3.4, '#2d3130');
+  bar(r0x, r0y, r1x, r1y, 4.6 * s0, 3.4 * s1, '#2d3130');
   shNoShade(c);
-  bar(r0x, r0y, r1x, r1y, 1.6, 1.1, 'rgba(255,255,255,.16)');
+  bar(r0x, r0y, r1x, r1y, 1.6 * s0, 1.1 * s1, 'rgba(255,255,255,.16)');
   const hg = c.createLinearGradient(r1x - ux * 4, r1y - uy * 4, r1x + ux * 4, r1y + uy * 4); hg.addColorStop(0, '#e9eeed'); hg.addColorStop(.5, '#9aa3a1'); hg.addColorStop(1, '#4e5755');
-  shShade(c, 4, 5, 6, .5); bar(r1x, r1y, hx, hy, 3.8, 3.4, hg); shNoShade(c);
+  shShade(c, 4 + 6 * (s2 - 1) * 4, 5 + 6 * (s2 - 1) * 4, 6, .5); bar(r1x, r1y, hx, hy, 3.8 * s1, 3.6 * s2, hg); shNoShade(c);
   const [lx0, ly0] = Q(a, R + 6, 1), [lx1, ly1] = Q(a, R + L - 4, 1);
   c.strokeStyle = '#9aa3a1'; c.lineWidth = 1.4;
   c.beginPath(); c.moveTo(lx0 + ux * 6, ly0 + uy * 6); c.lineTo(lx1 + ux * 6, ly1 + uy * 6); c.stroke();
