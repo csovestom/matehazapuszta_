@@ -5100,10 +5100,12 @@ function drawPult(c, cm) {
   const stack = panels.length > 1 && sCol > sRow * 1.15;
   const s = Math.max(0.3, stack ? sCol : sRow);
   let x0 = Math.max(6, (W - totalW * s) / 2), y0 = 34;
+  shPanels = [];
   const hl = guideHL.pult;
   for (const [id, pw] of panels) {
     const ox = stack ? Math.max(6, (W - pw * s) / 2) : x0, oy = y0;
     const T = (x, y) => [ox + x * s, oy + y * s]; T.s = s;
+    shPanels.push({ id, x: ox, y: oy, w: pw * s, h: PH * s, s, pw });
     c.save(); c.translate(ox, oy); c.scale(s, s);
     if (id === 'O') drawOfficePanel(c, hits, T, hl); else drawPostPanel(c, id, hits, T, hl);
     c.restore();
@@ -5113,7 +5115,13 @@ function drawPult(c, cm) {
   hitCache.set(c.canvas, hits);
   const he = $('#pultHint'); if (he) { const h = 'Siemens & Halske vágányutas biztosítóberendezés'; if (he.textContent !== h) he.textContent = h; }
 }
-function pultClick(el) {
+function pultGlide(at) {
+  if (!pultGlideFrom || performance.now() - pultGlideFrom.t > 800) pultGlideFrom = { x: cam.x, y: cam.y, z: cam.z, t: performance.now() };
+  glideMapTo(...pultToWorld(at[0], at[1]));
+}
+function pultClick(el, at) {
+  if (at && !el) pultGlide(at);
+  if (at && el && /^[WE]:(lev|keyslot):/.test(el.id) && (!isPaged() || page === 'map')) pultGlide(at);
   if (!el || el.type !== 'sh') return;
   const id = el.id, a = id.split(':');
   if (a[0] === 'tab') { shView = a[1]; try { localStorage.setItem('mhp-pultview', shView); } catch {} return; }
@@ -5174,11 +5182,38 @@ function shTipHtml(el) {
   }
   return '';
 }
-function pultToWorld(px, py) {
-  const view = shView === 'all' ? (px < pcam.w / 3 ? 'W' : px > pcam.w * 2 / 3 ? 'E' : 'O') : shView;
-  if (view === 'W') return [X(2200), 0];
-  if (view === 'E') return [X(3170), 0];
-  return [X(2420), 40];
+let shPanels = [];
+function pultToWorld(sx, sy) {
+  const onTrack = (x, t) => [x, RY(NDEF[`K${t}n`][1]) + alignmentY(x)];
+  if (!shPanels.length) return onTrack(X(2700), '2');
+  let P = shPanels[0], bd = Infinity;
+  for (const q of shPanels) {
+    const d = Math.max(q.x - sx, 0, sx - q.x - q.w) + Math.max(q.y - sy, 0, sy - q.y - q.h);
+    if (d < bd) { bd = d; P = q; }
+  }
+  const lx = clamp((sx - P.x) / P.s, 0, P.pw), ly = clamp((sy - P.y) / P.s, 0, PH);
+  const xa = signalAt('A')[0], xb = signalAt('B')[0];
+  if (P.id === 'O') {
+    const wx = xa + (xb - xa) * lx / OW;
+    const ty = { '3': 278, '2': 304, '1': 330 };
+    const t = ly > 258 && ly < 352 ? TRACKS.reduce((b, k) => Math.abs(ly - ty[k]) < Math.abs(ly - ty[b]) ? k : b) : '2';
+    return onTrack(wx, t);
+  }
+  const S = SIDES[P.id];
+  if (ly >= 240) {
+    const levers = postLevers(P.id), keys = [...S.local, ...(S.ks ? ['KS'] : [])];
+    const items = [...levers, ...keys.map(k => [k, 'key'])];
+    const gap = (PW - 70) / items.length, i = clamp(Math.round((lx - 46) / gap), 0, items.length - 1);
+    const [id, kind] = items[i];
+    if (kind === 'dist') return signalAt(id);
+    if (kind === 'e1' || kind === 'e2') return signalAt(S.entry);
+    if (kind === 'exit') return signalAt(id);
+    if (kind === 'sw') return NODES[SW[id].node];
+    return NODES[SW[id === 'KS' ? '6' : id].node];
+  }
+  const xs = S.exits.map(e => signalAt(e)[0]), xe = signalAt(S.entry)[0];
+  const x0 = P.id === 'W' ? xe : Math.min(...xs), x1 = P.id === 'W' ? Math.max(...xs) : xe;
+  return onTrack(x0 + (x1 - x0) * lx / PW, '2');
 }
 {
   const pcv = document.getElementById('pultCanvas');
@@ -5502,7 +5537,7 @@ function setupCanvasInput(c, cm, isMap) {
     const [x, y] = pos(e);
     if (d.moved || x < 0 || y < 0 || x > cm.w || y > cm.h) return;
     const el = hitTest(c, cm, x, y, isMap, isMap && !e.shiftKey && !selStart);
-    if (isMap) mapClick(el, { shift: e.shiftKey }); else pultClick(el, S2W(cm, x, y));
+    if (isMap) mapClick(el, { shift: e.shiftKey }); else pultClick(el, [x, y]);
   });
   c.addEventListener('contextmenu', e => {
     e.preventDefault();
@@ -5543,7 +5578,7 @@ function setupCanvasInput(c, cm, isMap) {
     follow = null; camFollow = null; followZoom = null; setViewButton(null); camHold();
     if (mapZoomBack) { const b = mapZoomBack; mapZoomBack = null; camGlide = { x: b.x, y: b.y, z: b.z }; return; }
     const prev = pultGlideFrom && performance.now() - pultGlideFrom.t < 800 ? pultGlideFrom : { x: cam.x, y: cam.y, z: cam.z };
-    const [px, py] = S2W(cm, x, y), [wx, wy] = pultToWorld(px, py);
+    const [wx, wy] = pultToWorld(x, y);
     camGlide = { x: wx, y: wy, z: Math.min(6, Math.max(prev.z, 0.9) * MAP_DBL_ZOOM) };
     mapZoomBack = { x: prev.x, y: prev.y, z: prev.z };
   });
