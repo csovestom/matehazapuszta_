@@ -1,4 +1,4 @@
-const CACHE = 'matehazapuszta-v24';
+const CACHE = 'matehazapuszta-v25';
 const FILES = [
   './',
   'index.html',

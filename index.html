@@ -4065,6 +4065,10 @@ function drawScene(c, cm) {
     const lab = (txt, x, y) => { if (cm.z < .42) return;
       const [a, b] = W2S(cm, x, y + alignmentY(x)); const f2 = Math.round(clamp(11 * k, 9, 13)); c.font = `700 ${f2}px "Courier New", monospace`; const w2 = c.measureText(txt).width; c.fillStyle = '#16130eb0'; c.fillRect(a - w2 / 2 - 3, b - f2 * 0.7, w2 + 6, f2 * 1.4); c.fillStyle = '#f1e6c4'; c.fillText(txt, a, b + 0.5); };
     for (const [txt, x, y] of [['5501. sz. út', 3300, 96], ['5501. sz. út', 8600, -150], ['KITE telephely', 4700, -315], ['Forest Cargo · fatelep', 5240, 202], ['Treadway · abroncstelep', 5630, 157], ['II. sz. őrhely', 4240, 82], ['I. sz. őrhely', 6297, -62], ['AS 657', 7330, 70], ['KITE iparvágány', 4800, -200]]) lab(txt, x, y);
+    for (const [id, x, hy, ly] of POST_SPOTS) {
+      const [a, b1] = W2S(cm, x, hy), [, b2] = W2S(cm, x, ly);
+      hits.push({ type: 'post', id, x: a, y: (b1 + b2) / 2, rx: Math.max(46, 12 * cm.z), ry: Math.abs(b2 - b1) / 2 + Math.max(10, 9 * cm.z) });
+    }
   }
   for (const L of Object.values(LINES)) {
     if (!L.dir) continue;
@@ -5193,6 +5197,7 @@ function drawPult(c, cm) {
     c.save(); c.translate(ox, oy); c.scale(s, s);
     if (id === 'O') drawOfficePanel(c, hits, T, hl); else drawPostPanel(c, id, hits, T, hl);
     c.restore();
+    drawPanelFocus(c, id, ox, oy, pw * s, PH * s);
     if (stack) y0 += (PH + 12) * s; else x0 += (pw + 12) * s;
   }
   if (hover && hover.cv === c.canvas && hover.type === 'sh') { c.strokeStyle = '#ffffff70'; c.lineWidth = 1; c.strokeRect(hover.x - hover.rx, hover.y - hover.ry, hover.rx * 2, hover.ry * 2); }
@@ -5266,7 +5271,27 @@ function shTipHtml(el) {
   }
   return '';
 }
-let shPanels = [];
+let shPanels = [], shFocus = null;
+const POST_SPOTS = [['W', 4240, 48, 82], ['E', 6297, -31, -62 + alignmentY(6297)], ['O', 4826, 58, 100]];
+function focusPost(id) {
+  const [, x, hy, ly] = POST_SPOTS.find(q => q[0] === id);
+  if (isPaged() && id === 'O') setPage('pult');
+  else glideMapTo(x, (hy + ly) / 2);
+  if (!isPaged()) setDeskOpen('pult', true);
+  if (shView !== 'all' && shView !== id) shView = id;
+  shFocus = { id, t: performance.now() };
+}
+function drawPanelFocus(c, id, x, y, w, h) {
+  if (!shFocus || shFocus.id !== id) return;
+  const age = (performance.now() - shFocus.t) / 1000;
+  if (age > 6) { shFocus = null; return; }
+  const a = Math.min(1, (6 - age) / 1.5) * (0.7 + 0.3 * Math.sin(age * 7));
+  c.save();
+  c.fillStyle = `rgba(255, 214, 0, ${0.14 * a})`; c.fillRect(x, y, w, h);
+  c.strokeStyle = `rgba(255, 214, 0, ${a})`; c.shadowColor = '#ffb020'; c.shadowBlur = 14; c.lineWidth = 4;
+  c.strokeRect(x - 3, y - 3, w + 6, h + 6);
+  c.restore();
+}
 function pultToWorld(sx, sy) {
   const onTrack = (x, t) => [x, RY(NDEF[`K${t}n`][1]) + alignmentY(x)];
   if (!shPanels.length) return onTrack(X(2700), '2');
@@ -5581,7 +5606,8 @@ function mapClick(el, mods) {
     return;
   }
   if (el.type === 'signal' || el.type === 'pre') openSigView(el.id);
-  if (el.type === 'station') { if (isPaged()) setPage('pult'); else setDeskOpen('pult', true); return; }
+  if (el.type === 'station') { focusPost('O'); return; }
+  if (el.type === 'post') { focusPost(el.id); return; }
   if (el.type === 'signal') { selStart = null; msg(`${SIGS[el.id].label} jelző: ${ASP_NAME[ASP[el.id]]}. A jelzőt a(z) ${SIDES[sideOfSig(el.id)].post} állítja.`, 'info'); return; }
   if (el.type === 'end' && !selStart) { openPhone(el.id); return; }
   if (el.type === 'section' || el.type === 'end') { selStart = null; return; }
@@ -5696,6 +5722,7 @@ function showTip(e, el) {
     html = `<b>${secLabel(el.id)}</b><br>${s.occ ? 'Foglalt: ' + who : 'Szabad'}${s.lock ? '<br>Lezárva: ' + s.lock : ''}`;
   } else if (el.type === 'pre') html = `<b>${el.id} előjelző</b> (${PRE[el.id].main} bejárati jelző előtt)<br>Kattintás: közelkép`;
   else if (el.type === 'station') html = '<b>Mátéházapuszta</b><br>Kattintás: a forgalmi iroda és az őrhelyek pultja';
+  else if (el.type === 'post') html = el.id === 'O' ? '<b>Felvételi épület, forgalmi iroda</b><br>Kattintás: a pulton kiemelve a forgalmi iroda rendelkező készüléke' : `<b>${SIDES[el.id].post}</b> (${SIDES[el.id].end})<br>Kattintás: a pulton kiemelve az őrhely készüléke`;
   else if (el.type === 'end') html = `<b>${LINES[el.id].name}</b> – kattintás a szolgálati telefonhoz`;
   else html = pultTipHtml(el);
   if (!html) { tip.style.display = 'none'; return; }
