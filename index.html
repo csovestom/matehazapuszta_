@@ -4224,13 +4224,13 @@ function drawScene(c, cm) {
       c.fillStyle = late ? '#ffb347' : '#c9bd9a'; c.fillText(s, x, ry);
     });
   }
-  drawXings(c, cm, k, hits);
   const running = trains.filter(tr => tr.state === 'run' || tr.parked);
   for (const tr of running) drawTrain(c, cm, tr, k);
   const preHits = [];
   for (const id in PRE) preHits.push({ type: 'pre', id, ...drawSignal(c, cm, id, k) });
   hits.splice(preAt, 0, ...preHits);
   for (const id in SIGS) hits.unshift({ type: 'signal', id, ...drawSignal(c, cm, id, k) });
+  drawXings(c, cm, k, hits);
   drawModelBridge(c, cm, true);
   drawBaleset(c, cm, k);
   for (const tr of running) drawTrainLabel(c, cm, tr, k, hits);
